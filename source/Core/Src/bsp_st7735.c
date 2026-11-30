@@ -3,31 +3,29 @@
 #include "app_view.h"
 #include "main.h"
 
-#define LCD_SPI_INSTANCE            SPI2
 #define LCD_GPIO_PORT               GPIOB
 #define LCD_SCK_PIN                 GPIO_PIN_13
 #define LCD_MOSI_PIN                GPIO_PIN_15
-#define LCD_CS_PIN                  GPIO_PIN_12
-#define LCD_DC_PIN                  GPIO_PIN_14
-#define LCD_RESET_PIN               GPIO_PIN_1
-#define LCD_BACKLIGHT_PIN           GPIO_PIN_10
-#define LCD_BACKLIGHT_ACTIVE_HIGH   1
-#define LCD_X_OFFSET                26U
-#define LCD_Y_OFFSET                1U
+#define LCD_CS_PIN                  GPIO_PIN_14
+#define LCD_DC_PIN                  GPIO_PIN_12
+#define LCD_RESET_PIN               GPIO_PIN_11
+#define LCD_X_OFFSET                1U
+#define LCD_Y_OFFSET                26U
+#define LCD_MADCTL                  0xA8U
 
 static bool s_spi_ok;
 static uint8_t s_pixel_buffer[128];
 
 static uint16_t BspDisplay_Color(ui_color_t color)
 {
-    switch (color)
+    return (uint16_t)color;
+}
+
+static void BspDisplay_BitDelay(void)
+{
+    for (volatile uint32_t i = 0U; i < 10U; i++)
     {
-        case UI_COLOR_WHITE:
-            return 0xFFFFU;
-        case UI_COLOR_RED:
-            return 0xF800U;
-        default:
-            return 0x0000U;
+        __NOP();
     }
 }
 
@@ -35,40 +33,40 @@ static void BspDisplay_Transmit(const uint8_t *data, uint16_t length)
 {
     for (uint16_t i = 0U; i < length; i++)
     {
-        while ((LCD_SPI_INSTANCE->SR & SPI_SR_TXE) == 0U)
+        uint8_t value = data[i];
+
+        for (uint8_t mask = 0x80U; mask != 0U; mask >>= 1U)
         {
+            if ((value & mask) != 0U)
+            {
+                LCD_GPIO_PORT->BSRR = LCD_MOSI_PIN;
+            }
+            else
+            {
+                LCD_GPIO_PORT->BRR = LCD_MOSI_PIN;
+            }
+            BspDisplay_BitDelay();
+            LCD_GPIO_PORT->BSRR = LCD_SCK_PIN;
+            BspDisplay_BitDelay();
+            LCD_GPIO_PORT->BRR = LCD_SCK_PIN;
         }
-        *(__IO uint8_t *)&LCD_SPI_INSTANCE->DR = data[i];
-        while ((LCD_SPI_INSTANCE->SR & SPI_SR_RXNE) == 0U)
-        {
-        }
-        (void)*(__IO uint8_t *)&LCD_SPI_INSTANCE->DR;
-    }
-    while ((LCD_SPI_INSTANCE->SR & SPI_SR_BSY) != 0U)
-    {
     }
 }
 
-static bool BspDisplay_WriteCommand(uint8_t command)
+static void BspDisplay_WriteCommand(uint8_t command)
 {
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_DC_PIN, GPIO_PIN_RESET);
     BspDisplay_Transmit(&command, 1U);
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_SET);
-    return s_spi_ok;
 }
 
-static bool BspDisplay_WriteData(const uint8_t *data, uint16_t length)
+static void BspDisplay_WriteData(const uint8_t *data, uint16_t length)
 {
     if (length == 0U)
     {
-        return true;
+        return;
     }
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_DC_PIN, GPIO_PIN_SET);
     BspDisplay_Transmit(data, length);
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_SET);
-    return s_spi_ok;
 }
 
 static void BspDisplay_CommandData(uint8_t command, const uint8_t *data,
@@ -78,11 +76,10 @@ static void BspDisplay_CommandData(uint8_t command, const uint8_t *data,
     {
         return;
     }
-    s_spi_ok = BspDisplay_WriteCommand(command);
-    if (s_spi_ok)
-    {
-        s_spi_ok = BspDisplay_WriteData(data, length);
-    }
+    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_RESET);
+    BspDisplay_WriteCommand(command);
+    BspDisplay_WriteData(data, length);
+    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_SET);
 }
 
 static void BspDisplay_SetWindow(uint8_t x, uint8_t y, uint8_t width,
@@ -94,18 +91,26 @@ static void BspDisplay_SetWindow(uint8_t x, uint8_t y, uint8_t width,
     uint16_t x1 = (uint16_t)(x0 + width - 1U);
     uint16_t y1 = (uint16_t)(y0 + height - 1U);
 
+    if (!s_spi_ok)
+    {
+        return;
+    }
+    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_RESET);
     data[0] = (uint8_t)(x0 >> 8U);
     data[1] = (uint8_t)x0;
     data[2] = (uint8_t)(x1 >> 8U);
     data[3] = (uint8_t)x1;
-    BspDisplay_CommandData(0x2AU, data, sizeof(data));
+    BspDisplay_WriteCommand(0x2AU);
+    BspDisplay_WriteData(data, sizeof(data));
 
     data[0] = (uint8_t)(y0 >> 8U);
     data[1] = (uint8_t)y0;
     data[2] = (uint8_t)(y1 >> 8U);
     data[3] = (uint8_t)y1;
-    BspDisplay_CommandData(0x2BU, data, sizeof(data));
-    BspDisplay_CommandData(0x2CU, NULL, 0U);
+    BspDisplay_WriteCommand(0x2BU);
+    BspDisplay_WriteData(data, sizeof(data));
+    BspDisplay_WriteCommand(0x2CU);
+    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_DC_PIN, GPIO_PIN_SET);
 }
 
 static void BspDisplay_FlushPixels(uint16_t count)
@@ -163,8 +168,6 @@ void PlatformDisplay_FillRect(int16_t x, int16_t y, uint8_t width,
         return;
     }
 
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_DC_PIN, GPIO_PIN_SET);
     for (index = 0U; index < 64U; index++)
     {
         s_pixel_buffer[index * 2U] = (uint8_t)(pixel_color >> 8U);
@@ -205,8 +208,6 @@ void PlatformDisplay_DrawBitmap(int16_t x, int16_t y, uint8_t width,
         return;
     }
 
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_DC_PIN, GPIO_PIN_SET);
     for (row = 0U; row < height; row++)
     {
         for (column = 0U; column < width; column++)
@@ -237,6 +238,10 @@ void PlatformDisplay_Present(void)
 
 bool BspDisplay_Init(void)
 {
+#ifdef APP_LCD_BRINGUP_TEST
+    static const uint8_t color_mode[] = {0x05U};
+    static const uint8_t madctl[] = {LCD_MADCTL};
+#else
     static const uint8_t normal_mode[] = {0x05U, 0x3CU, 0x3CU};
     static const uint8_t idle_mode[] = {0x05U, 0x3CU, 0x3CU};
     static const uint8_t partial_mode[] = {0x05U, 0x3CU, 0x3CU, 0x05U, 0x3CU, 0x3CU};
@@ -256,39 +261,48 @@ bool BspDisplay_Init(void)
         0x07U, 0x0BU, 0x13U, 0x2CU, 0x03U, 0x0DU, 0x02U, 0x1FU
     };
     static const uint8_t color_mode[] = {0x05U};
-    static const uint8_t madctl[] = {0xC8U};
+    static const uint8_t madctl[] = {LCD_MADCTL};
+#endif
     GPIO_InitTypeDef gpio = {0};
 
     __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_SPI2_CLK_ENABLE();
 
+    HAL_GPIO_WritePin(Backlight_GPIO_Port, Backlight_Pin, GPIO_PIN_SET);
+#ifdef APP_LCD_BRINGUP_TEST
+    HAL_Delay(500U);
+#endif
     HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_CS_PIN, GPIO_PIN_SET);
     HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_DC_PIN, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_RESET_PIN, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_BACKLIGHT_PIN,
-                      (LCD_BACKLIGHT_ACTIVE_HIGH != 0) ? GPIO_PIN_RESET : GPIO_PIN_SET);
 
-    gpio.Pin = LCD_CS_PIN | LCD_DC_PIN | LCD_RESET_PIN | LCD_BACKLIGHT_PIN;
+    gpio.Pin = LCD_CS_PIN | LCD_DC_PIN | LCD_RESET_PIN;
     gpio.Mode = GPIO_MODE_OUTPUT_PP;
     gpio.Pull = GPIO_NOPULL;
     gpio.Speed = GPIO_SPEED_FREQ_HIGH;
     HAL_GPIO_Init(LCD_GPIO_PORT, &gpio);
 
     gpio.Pin = LCD_SCK_PIN | LCD_MOSI_PIN;
-    gpio.Mode = GPIO_MODE_AF_PP;
+    gpio.Mode = GPIO_MODE_OUTPUT_PP;
     gpio.Pull = GPIO_NOPULL;
     gpio.Speed = GPIO_SPEED_FREQ_HIGH;
     HAL_GPIO_Init(LCD_GPIO_PORT, &gpio);
 
-    LCD_SPI_INSTANCE->CR1 = SPI_CR1_MSTR | SPI_CR1_SSM | SPI_CR1_SSI |
-                            SPI_CR1_BR_0;
-    LCD_SPI_INSTANCE->CR1 |= SPI_CR1_SPE;
+    LCD_GPIO_PORT->BRR = LCD_SCK_PIN | LCD_MOSI_PIN;
     s_spi_ok = true;
     HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_RESET_PIN, GPIO_PIN_RESET);
     HAL_Delay(10U);
     HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_RESET_PIN, GPIO_PIN_SET);
     HAL_Delay(120U);
 
+#ifdef APP_LCD_BRINGUP_TEST
+    BspDisplay_CommandData(0x01U, NULL, 0U);
+    HAL_Delay(120U);
+    BspDisplay_CommandData(0x11U, NULL, 0U);
+    HAL_Delay(120U);
+    BspDisplay_CommandData(0x3AU, color_mode, sizeof(color_mode));
+    BspDisplay_CommandData(0x36U, madctl, sizeof(madctl));
+    BspDisplay_CommandData(0x29U, NULL, 0U);
+#else
     BspDisplay_CommandData(0x11U, NULL, 0U);
     HAL_Delay(120U);
 
@@ -308,6 +322,8 @@ bool BspDisplay_Init(void)
     BspDisplay_CommandData(0x36U, madctl, sizeof(madctl));
     BspDisplay_CommandData(0x21U, NULL, 0U);
     BspDisplay_CommandData(0x29U, NULL, 0U);
+#endif
+    HAL_Delay(20U);
 
     if (!s_spi_ok)
     {
@@ -316,7 +332,6 @@ bool BspDisplay_Init(void)
 
     PlatformDisplay_FillRect(0, 0, APP_VIEW_WIDTH, APP_VIEW_HEIGHT,
                              UI_COLOR_BLACK);
-    HAL_GPIO_WritePin(LCD_GPIO_PORT, LCD_BACKLIGHT_PIN,
-                      (LCD_BACKLIGHT_ACTIVE_HIGH != 0) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(Backlight_GPIO_Port, Backlight_Pin, GPIO_PIN_SET);
     return s_spi_ok;
 }

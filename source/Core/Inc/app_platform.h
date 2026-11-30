@@ -9,9 +9,10 @@
 
 typedef enum
 {
-    UI_COLOR_BLACK = 0,
-    UI_COLOR_WHITE,
-    UI_COLOR_RED
+    UI_COLOR_BLACK = 0x0000,
+    UI_COLOR_WHITE = 0xFFFF,
+    UI_COLOR_RED = 0xF800,
+    UI_COLOR_GREEN = 0x058A
 } ui_color_t;
 
 bool Platform_Init(void);
@@ -26,9 +27,10 @@ void PlatformDisplay_Present(void);
 bool PlatformStorage_Load(app_params_t *params);
 bool PlatformStorage_Save(const app_params_t *params);
 
-bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t initial_psc);
-void PlatformMotion_SetPsc(uint32_t psc);
+bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t period_ticks);
+void PlatformMotion_SetPeriod(uint32_t period_ticks);
 void PlatformMotion_Stop(void);
+void PlatformOc_Set(bool active);
 
 uint32_t PlatformIrqSave(void);
 void PlatformIrqRestore(uint32_t state);

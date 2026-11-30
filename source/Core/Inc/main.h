@@ -58,24 +58,28 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define LED_Pin GPIO_PIN_13
-#define LED_GPIO_Port GPIOC
-#define En_Pin GPIO_PIN_5
+#define En_Pin GPIO_PIN_7
 #define En_GPIO_Port GPIOA
-#define Dir_Pin GPIO_PIN_7
+#define Dir_Pin GPIO_PIN_5
 #define Dir_GPIO_Port GPIOA
+#define Oc_Pin GPIO_PIN_6
+#define Oc_GPIO_Port GPIOA
 #define Step_Pin GPIO_PIN_8
 #define Step_GPIO_Port GPIOA
+#define Backlight_Pin GPIO_PIN_10
+#define Backlight_GPIO_Port GPIOB
 #define Up_Pin GPIO_PIN_5
 #define Up_GPIO_Port GPIOB
 #define Down_Pin GPIO_PIN_6
 #define Down_GPIO_Port GPIOB
 #define Trig_Pin GPIO_PIN_7
 #define Trig_GPIO_Port GPIOB
-/* USER CODE BEGIN Private defines */
+#define Foot_Pin GPIO_PIN_3
+#define Foot_GPIO_Port GPIOA
 #define Origin_Pin GPIO_PIN_4
-#define Origin_GPIO_Port GPIOB
-/* USER CODE END Private defines */
+#define Origin_GPIO_Port GPIOA
+#define Battery_Pin GPIO_PIN_0
+#define Battery_GPIO_Port GPIOA
 
 #ifdef __cplusplus
 }
