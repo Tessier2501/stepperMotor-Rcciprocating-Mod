@@ -381,7 +381,7 @@ static void App_ProcessWeld(uint32_t now)
         if ((int32_t)(now - s_weld_wait_until_ms) >= 0)
         {
             PlatformOc_Set(true);
-            s_weld_wait_until_ms = now + params->pulse_width_ms;
+            s_weld_wait_until_ms = now + params->trig_ms;
             s_weld_phase = APP_WELD_OC;
         }
         return;
@@ -392,7 +392,7 @@ static void App_ProcessWeld(uint32_t now)
         if ((int32_t)(now - s_weld_wait_until_ms) >= 0)
         {
             PlatformOc_Set(false);
-            s_weld_wait_until_ms = now + params->post_delay_ms;
+            s_weld_wait_until_ms = now + params->post_trig_ms;
             s_weld_phase = APP_WELD_POST_DELAY;
         }
         return;
@@ -441,7 +441,7 @@ static void App_ProcessWeld(uint32_t now)
             break;
 
         case APP_WELD_TO_BOTTOM:
-            s_weld_wait_until_ms = now + params->pre_delay_ms;
+            s_weld_wait_until_ms = now + params->pre_trig_ms;
             s_weld_phase = APP_WELD_PRE_DELAY;
             break;
 
@@ -472,7 +472,7 @@ static void App_StartEdit(void)
 
 static bool App_ApplyEditTarget(void)
 {
-    int32_t target = (s_edit_index == APP_PARAM_BOTTOM)
+    int32_t target = (s_edit_index == APP_PARAM_BOTTOM_POS)
                          ? s_edit_params.bottom_pos
                          : s_edit_params.top_pos;
 
@@ -498,10 +498,10 @@ static bool App_AdjustEdit(int8_t direction)
 
     switch (s_edit_index)
     {
-        case APP_PARAM_DOWN_SPEED:
-        case APP_PARAM_UP_SPEED:
+        case APP_PARAM_DOWN_SPEED_PPS:
+        case APP_PARAM_UP_SPEED_PPS:
         {
-            uint16_t *speed = (s_edit_index == APP_PARAM_DOWN_SPEED)
+            uint16_t *speed = (s_edit_index == APP_PARAM_DOWN_SPEED_PPS)
                                   ? &s_edit_params.down_speed_pps
                                   : &s_edit_params.up_speed_pps;
             int32_t value = (int32_t)*speed +
@@ -519,7 +519,7 @@ static bool App_AdjustEdit(int8_t direction)
             break;
         }
 
-        case APP_PARAM_BOTTOM:
+        case APP_PARAM_BOTTOM_POS:
         {
             int64_t value = (int64_t)s_edit_params.bottom_pos +
                             ((int64_t)sign * APP_EDIT_POS_STEP_PULSES);
@@ -537,7 +537,7 @@ static bool App_AdjustEdit(int8_t direction)
             return App_ApplyEditTarget();
         }
 
-        case APP_PARAM_TOP:
+        case APP_PARAM_TOP_POS:
         {
             int64_t value = (int64_t)s_edit_params.top_pos +
                             ((int64_t)sign * APP_EDIT_POS_STEP_PULSES);
@@ -555,20 +555,20 @@ static bool App_AdjustEdit(int8_t direction)
             return App_ApplyEditTarget();
         }
 
-        case APP_PARAM_PULSE_WIDTH:
+        case APP_PARAM_TRIG_MS:
         {
-            int32_t value = (int32_t)s_edit_params.pulse_width_ms +
+            int32_t value = (int32_t)s_edit_params.trig_ms +
                             (sign * (int32_t)APP_EDIT_TIME_STEP_MS);
 
-            if (value < 0)
+            if (value < (int32_t)APP_PARAMS_MIN_TIME_MS)
             {
-                value = 0;
+                value = (int32_t)APP_PARAMS_MIN_TIME_MS;
             }
             if (value > (int32_t)APP_PARAMS_MAX_TIME_MS)
             {
                 value = (int32_t)APP_PARAMS_MAX_TIME_MS;
             }
-            s_edit_params.pulse_width_ms = (uint16_t)value;
+            s_edit_params.trig_ms = (uint16_t)value;
             break;
         }
 
@@ -594,7 +594,7 @@ static void App_RequestSave(void)
         return;
     }
 
-    if (s_edit_index == APP_PARAM_BOTTOM || s_edit_index == APP_PARAM_TOP)
+    if (s_edit_index == APP_PARAM_BOTTOM_POS || s_edit_index == APP_PARAM_TOP_POS)
     {
         if (AppMotion_IsMoving())
         {
@@ -951,9 +951,9 @@ void AppCore_Init(uint32_t now, const app_input_t *input)
     s_state = APP_STATE_MANUAL;
     s_homed = false;
     s_battery_mv = input->battery_mv;
-    s_selected_param = APP_PARAM_DOWN_SPEED;
+    s_selected_param = APP_PARAM_DOWN_SPEED_PPS;
     s_weld_phase = APP_WELD_NONE;
-    s_edit_index = APP_PARAM_DOWN_SPEED;
+    s_edit_index = APP_PARAM_DOWN_SPEED_PPS;
     memset(&s_edit_params, 0, sizeof(s_edit_params));
     memset(&s_edit_original_params, 0, sizeof(s_edit_original_params));
     App_ResetEdit();

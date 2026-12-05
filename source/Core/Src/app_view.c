@@ -122,12 +122,12 @@ static void AppView_FormatParamValue(app_param_index_t index,
 {
     int32_t raw = AppParams_GetValue(params, index);
 
-    if (index == APP_PARAM_DOWN_SPEED || index == APP_PARAM_UP_SPEED)
+    if (index == APP_PARAM_DOWN_SPEED_PPS || index == APP_PARAM_UP_SPEED_PPS)
     {
         AppView_FormatCenti(
             (int32_t)AppUnits_PpsToCentiMmPerSec((uint16_t)raw), buffer);
     }
-    else if (index == APP_PARAM_BOTTOM || index == APP_PARAM_TOP)
+    else if (index == APP_PARAM_BOTTOM_POS || index == APP_PARAM_TOP_POS)
     {
         AppView_FormatCenti(AppUnits_PulsesToCentiMm(raw), buffer);
     }
