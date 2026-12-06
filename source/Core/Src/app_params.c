@@ -4,21 +4,39 @@
 #include <stddef.h>
 #include <string.h>
 
-_Static_assert(sizeof(app_params_t) == 28U, "app_params_t size");
-_Static_assert(offsetof(app_params_t, valid) == 24U, "valid marker must be last word");
-_Static_assert(APP_PARAMS_FACTORY_BOTTOM_POS < APP_PARAMS_FACTORY_TOP_POS,
-               "factory endpoints out of order");
-_Static_assert(APP_PARAMS_FACTORY_BOTTOM_POS >= APP_PARAMS_MIN_BOTTOM_POS,
-               "factory bottom outside physical range");
-_Static_assert(APP_PARAMS_FACTORY_TOP_POS == APP_PARAMS_MAX_TOP_POS,
-               "factory top outside physical range");
+_Static_assert(sizeof(app_params_t) == 40U, "app_params_t size");
+_Static_assert(offsetof(app_params_t, valid) == 36U,
+               "valid marker must be last word");
 
 #define APP_PARAMS_VALID_MARKER 1UL
 
 static app_params_t s_params;
 
+uint32_t AppParams_GetPulsesPerMm(const app_params_t *params)
+{
+    return AppUnits_PulsesPerMm(&params->hardware);
+}
+
+int32_t AppParams_GetTopLimit(const app_params_t *params)
+{
+    return AppUnits_TopLimitPulses(&params->hardware);
+}
+
+int32_t AppParams_GetBottomLimit(const app_params_t *params)
+{
+    return AppUnits_BottomLimitPulses(&params->hardware);
+}
+
 static bool AppParams_FieldsValid(const app_params_t *params)
 {
+    if (params == NULL)
+    {
+        return false;
+    }
+    if (!AppUnits_MotorConfigValid(&params->hardware))
+    {
+        return false;
+    }
     if (params->trigger_mode != APP_TRIGGER_MODE_PRESSURE &&
         params->trigger_mode != APP_TRIGGER_MODE_TIMED)
     {
@@ -42,8 +60,8 @@ static bool AppParams_FieldsValid(const app_params_t *params)
     {
         return false;
     }
-    if (params->top_pos > APP_PARAMS_MAX_TOP_POS ||
-        params->bottom_pos < APP_PARAMS_MIN_BOTTOM_POS ||
+    if (params->top_pos > AppParams_GetTopLimit(params) ||
+        params->bottom_pos < AppParams_GetBottomLimit(params) ||
         params->bottom_pos >= params->top_pos)
     {
         return false;
@@ -51,19 +69,44 @@ static bool AppParams_FieldsValid(const app_params_t *params)
     return true;
 }
 
+static bool AppParams_SetSoftwareDefaults(app_params_t *params)
+{
+    uint32_t pulses_per_mm = AppParams_GetPulsesPerMm(params);
+    uint16_t bottom_mm = APP_UNITS_DEFAULT_BOTTOM_MM;
+
+    if (pulses_per_mm == 0U)
+    {
+        return false;
+    }
+    if (bottom_mm > params->hardware.travel_mm)
+    {
+        bottom_mm = params->hardware.travel_mm;
+    }
+
+    params->bottom_pos = -AppUnits_CentiMmToPulses((int32_t)bottom_mm * 100,
+                                                   pulses_per_mm);
+    params->top_pos = -AppUnits_CentiMmToPulses(
+        (int32_t)APP_UNITS_DEFAULT_TOP_MM * 100, pulses_per_mm);
+    params->down_speed_pps = APP_PARAMS_DEFAULT_SPEED_PPS;
+    params->up_speed_pps = APP_PARAMS_DEFAULT_SPEED_PPS;
+    params->delay_ms = APP_PARAMS_DEFAULT_DELAY_MS;
+    params->pre_trig_ms = APP_PARAMS_DEFAULT_PRE_TRIG_MS;
+    params->trig_ms = APP_PARAMS_DEFAULT_TRIG_MS;
+    params->post_trig_ms = APP_PARAMS_DEFAULT_POST_TRIG_MS;
+    params->trigger_mode = APP_PARAMS_DEFAULT_TRIGGER_MODE;
+    params->valid = APP_PARAMS_VALID_MARKER;
+    return AppParams_IsValid(params);
+}
+
 static void AppParams_SetDefaults(void)
 {
     memset(&s_params, 0, sizeof(s_params));
-    s_params.bottom_pos = APP_PARAMS_FACTORY_BOTTOM_POS;
-    s_params.top_pos = APP_PARAMS_FACTORY_TOP_POS;
-    s_params.down_speed_pps = APP_PARAMS_DEFAULT_SPEED_PPS;
-    s_params.up_speed_pps = APP_PARAMS_DEFAULT_SPEED_PPS;
-    s_params.delay_ms = APP_PARAMS_DEFAULT_DELAY_MS;
-    s_params.pre_trig_ms = APP_PARAMS_DEFAULT_PRE_TRIG_MS;
-    s_params.trig_ms = APP_PARAMS_DEFAULT_TRIG_MS;
-    s_params.post_trig_ms = APP_PARAMS_DEFAULT_POST_TRIG_MS;
-    s_params.trigger_mode = APP_PARAMS_DEFAULT_TRIGGER_MODE;
-    s_params.valid = APP_PARAMS_VALID_MARKER;
+    s_params.hardware.lead_mm_x100 = APP_HARDWARE_DEFAULT_LEAD_MM_X100;
+    s_params.hardware.travel_mm = APP_HARDWARE_DEFAULT_TRAVEL_MM;
+    s_params.hardware.step_angle_deg_x10 = APP_HARDWARE_DEFAULT_STEP_ANGLE_DEG_X10;
+    s_params.hardware.microstepping = APP_HARDWARE_DEFAULT_MICROSTEPPING;
+    s_params.hardware.gear_ratio_x100 = APP_HARDWARE_DEFAULT_GEAR_RATIO_X100;
+    (void)AppParams_SetSoftwareDefaults(&s_params);
 }
 
 void AppParams_Init(void)
@@ -118,59 +161,26 @@ bool AppParams_Save(const app_params_t *params)
     return true;
 }
 
-int32_t AppParams_GetValue(const app_params_t *params, app_param_index_t index)
+bool AppParams_SetHardwareConfig(app_params_t *params,
+                                 const app_motor_config_t *hardware)
 {
-    switch (index)
-    {
-        case APP_PARAM_DOWN_SPEED_PPS:
-            return (int32_t)params->down_speed_pps;
-        case APP_PARAM_UP_SPEED_PPS:
-            return (int32_t)params->up_speed_pps;
-        case APP_PARAM_BOTTOM_POS:
-            return params->bottom_pos;
-        case APP_PARAM_TOP_POS:
-            return params->top_pos;
-        case APP_PARAM_TRIG_MS:
-            return (int32_t)params->trig_ms;
-        default:
-            return 0;
-    }
-}
+    app_params_t candidate;
 
-const char *AppParams_Label(app_param_index_t index)
-{
-    switch (index)
+    if (params == NULL || hardware == NULL ||
+        !AppUnits_MotorConfigValid(hardware))
     {
-        case APP_PARAM_DOWN_SPEED_PPS:
-            return "下行速度";
-        case APP_PARAM_UP_SPEED_PPS:
-            return "上行速度";
-        case APP_PARAM_BOTTOM_POS:
-            return "下止点";
-        case APP_PARAM_TOP_POS:
-            return "上止点";
-        case APP_PARAM_TRIG_MS:
-            return "脉冲宽度";
-        default:
-            return "";
+        return false;
     }
-}
 
-const char *AppParams_Unit(app_param_index_t index)
-{
-    switch (index)
+    candidate = *params;
+    candidate.hardware = *hardware;
+    if (!AppParams_SetSoftwareDefaults(&candidate))
     {
-        case APP_PARAM_DOWN_SPEED_PPS:
-        case APP_PARAM_UP_SPEED_PPS:
-            return "mm/s";
-        case APP_PARAM_BOTTOM_POS:
-        case APP_PARAM_TOP_POS:
-            return "mm";
-        case APP_PARAM_TRIG_MS:
-            return "ms";
-        default:
-            return "";
+        return false;
     }
+
+    *params = candidate;
+    return true;
 }
 
 bool AppParams_SetHiddenTimings(app_params_t *params, uint16_t pre_trig_ms,

@@ -4,19 +4,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "app_units.h"
-
 #define APP_MOTION_TIMER_CLOCK_HZ       12000000UL
 #define APP_MOTION_PULSE_WIDTH_TICKS    36U
 #define APP_MOTION_MAX_PERIOD_TICKS     65536UL
 #define APP_MOTION_START_SPEED_PPS      405U
 
-#define APP_MACHINE_PHYSICAL_TOP_POS \
-    (-((int32_t)(APP_TOP_LIMIT_MM * APP_PULSES_PER_MM)))          /* placeholder */
-#define APP_MACHINE_PHYSICAL_BOTTOM_POS \
-    (-((int32_t)(APP_BOTTOM_LIMIT_MM * APP_PULSES_PER_MM)))       /* placeholder */
-#define APP_MACHINE_TRAVEL_PULSES \
-    ((uint32_t)APP_MAX_STROKE_MM * APP_PULSES_PER_MM)           /* placeholder */
 
 typedef enum
 {
@@ -36,6 +28,7 @@ bool AppMotion_IsJogging(void);
 bool AppMotion_TakeDone(void);
 int32_t AppMotion_GetPosition(void);
 void AppMotion_SetPosition(int32_t position);
+bool AppMotion_SetBounds(bool enabled, int32_t min_position, int32_t max_position);
 uint32_t AppMotion_GetPulseCount(void);
 app_motion_dir_t AppMotion_GetDirection(void);
 

@@ -45,35 +45,25 @@ void MX_GPIO_Init(void)
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
-  HAL_GPIO_WritePin(GPIOA, En_Pin|Dir_Pin|Oc_Pin, GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(Backlight_GPIO_Port, Backlight_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, LCD_BLK_Pin|LCD_CS_Pin|LCD_RESET_Pin|Oc_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, LCD_DC_Pin|Dir_Pin|En_Pin, GPIO_PIN_RESET);
 
-  GPIO_InitStruct.Pin = En_Pin|Dir_Pin|Oc_Pin;
+  GPIO_InitStruct.Pin = LCD_BLK_Pin|LCD_CS_Pin|LCD_DC_Pin|LCD_RESET_Pin|
+                        Dir_Pin|En_Pin|Oc_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-  GPIO_InitStruct.Pin = Backlight_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(Backlight_GPIO_Port, &GPIO_InitStruct);
-
-  GPIO_InitStruct.Pin = Up_Pin|Down_Pin|Trig_Pin;
+  GPIO_InitStruct.Pin = Limit_Pin|Trigger_Pin|Up_Pin|Down_Pin|Ok_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  GPIO_InitStruct.Pin = Origin_Pin|Foot_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
-  GPIO_InitStruct.Pin = Battery_Pin;
+  GPIO_InitStruct.Pin = Vbus_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_ANALOG;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(Battery_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(Vbus_GPIO_Port, &GPIO_InitStruct);
 }
 
 /* USER CODE BEGIN 2 */

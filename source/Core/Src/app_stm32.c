@@ -1,8 +1,8 @@
 #include "app.h"
 #include "app_core.h"
+#include "app_motion.h"
 #include "app_platform.h"
-#include "app_view.h"
-#include "bsp_st7735.h"
+#include "bsp_st7789.h"
 #include "main.h"
 #include "tim.h"
 
@@ -10,19 +10,18 @@
 
 #define PARAMS_FLASH_PAGE_ADDR     0x0800FC00UL
 #define PARAMS_FLASH_ADDR          (PARAMS_FLASH_PAGE_ADDR + 0x100UL)
-#define BATTERY_ADC_CHANNEL        8U
-#define BATTERY_ADC_SAMPLES        4U
-#define BATTERY_SAMPLE_PERIOD_MS   100U
-#define BATTERY_ADC_REF_MV         3145U
-#define BATTERY_DIVIDER            11U
-#define BATTERY_ADC_MAX            4095U
+#define VBUS_ADC_CHANNEL        8U
+#define VBUS_ADC_SAMPLES        4U
+#define VBUS_ADC_REF_MV         3145U
+#define VBUS_DIVIDER            11U
+#define VBUS_ADC_MAX            4095U
 
-_Static_assert(((uint64_t)BATTERY_ADC_MAX * BATTERY_ADC_REF_MV * BATTERY_DIVIDER) <=
-               UINT32_MAX, "battery conversion overflow");
+_Static_assert(((uint64_t)VBUS_ADC_MAX * VBUS_ADC_REF_MV * VBUS_DIVIDER) <=
+               UINT32_MAX, "bus voltage conversion overflow");
 
-static uint16_t s_battery_mv;
-static uint32_t s_battery_sample_ms;
-static bool s_battery_valid;
+static uint16_t s_vbus_mv;
+static uint32_t s_vbus_sample_ms;
+static bool s_vbus_valid;
 
 static void AppStm32_AdcInit(void)
 {
@@ -44,7 +43,7 @@ static void AppStm32_AdcInit(void)
 
     ADC1->SQR1 = 0U;
     ADC1->SQR2 = 0U;
-    ADC1->SQR3 = BATTERY_ADC_CHANNEL;
+    ADC1->SQR3 = VBUS_ADC_CHANNEL;
     ADC1->SMPR2 = ADC_SMPR2_SMP8_0 | ADC_SMPR2_SMP8_1 | ADC_SMPR2_SMP8_2;
     ADC1->CR2 |= ADC_CR2_EXTSEL | ADC_CR2_EXTTRIG;
 }
@@ -58,25 +57,25 @@ static uint16_t AppStm32_ReadAdcRaw(void)
     return (uint16_t)ADC1->DR;
 }
 
-static uint16_t AppStm32_ReadBatteryMv(uint32_t now)
+static uint16_t AppStm32_ReadVbusMv(uint32_t now)
 {
     uint32_t sum = 0U;
     uint32_t raw;
 
-    if (!s_battery_valid ||
-        (uint32_t)(now - s_battery_sample_ms) >= BATTERY_SAMPLE_PERIOD_MS)
+    if (!s_vbus_valid ||
+        (uint32_t)(now - s_vbus_sample_ms) >= APP_VBUS_SAMPLE_PERIOD_MS)
     {
-        for (uint32_t i = 0U; i < BATTERY_ADC_SAMPLES; i++)
+        for (uint32_t i = 0U; i < VBUS_ADC_SAMPLES; i++)
         {
             sum += AppStm32_ReadAdcRaw();
         }
-        raw = sum / BATTERY_ADC_SAMPLES;
-        s_battery_mv = (uint16_t)((raw * BATTERY_ADC_REF_MV * BATTERY_DIVIDER) /
-                                  BATTERY_ADC_MAX);
-        s_battery_sample_ms = now;
-        s_battery_valid = true;
+        raw = sum / VBUS_ADC_SAMPLES;
+        s_vbus_mv = (uint16_t)((raw * VBUS_ADC_REF_MV * VBUS_DIVIDER) /
+                               VBUS_ADC_MAX);
+        s_vbus_sample_ms = now;
+        s_vbus_valid = true;
     }
-    return s_battery_mv;
+    return s_vbus_mv;
 }
 
 static app_input_t AppStm32_ReadInputs(void)
@@ -85,35 +84,42 @@ static app_input_t AppStm32_ReadInputs(void)
 
     input.up_pressed = HAL_GPIO_ReadPin(Up_GPIO_Port, Up_Pin) == GPIO_PIN_RESET;
     input.down_pressed = HAL_GPIO_ReadPin(Down_GPIO_Port, Down_Pin) == GPIO_PIN_RESET;
-    input.trig_pressed = HAL_GPIO_ReadPin(Trig_GPIO_Port, Trig_Pin) == GPIO_PIN_RESET;
-    input.origin_active = HAL_GPIO_ReadPin(Origin_GPIO_Port, Origin_Pin) == GPIO_PIN_RESET;
-    input.foot_pressed = HAL_GPIO_ReadPin(Foot_GPIO_Port, Foot_Pin) == GPIO_PIN_RESET;
-    input.battery_mv = AppStm32_ReadBatteryMv(HAL_GetTick());
+    input.ok_pressed = HAL_GPIO_ReadPin(Ok_GPIO_Port, Ok_Pin) == GPIO_PIN_RESET;
+    input.limit_active = HAL_GPIO_ReadPin(Limit_GPIO_Port, Limit_Pin) == GPIO_PIN_RESET;
+    input.trigger_pressed = HAL_GPIO_ReadPin(Trigger_GPIO_Port, Trigger_Pin) == GPIO_PIN_RESET;
+    input.vbus_mv = AppStm32_ReadVbusMv(HAL_GetTick());
     return input;
+}
+
+bool PlatformMotor_IsEnabled(void)
+{
+    return HAL_GPIO_ReadPin(En_GPIO_Port, En_Pin) == GPIO_PIN_RESET;
 }
 
 bool Platform_Init(void)
 {
     HAL_GPIO_WritePin(En_GPIO_Port, En_Pin, GPIO_PIN_RESET);
     PlatformOc_Set(false);
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
     HAL_TIM_PWM_Stop_IT(&htim1, TIM_CHANNEL_1);
+    HAL_GPIO_WritePin(Step_GPIO_Port, Step_Pin, GPIO_PIN_RESET);
     AppStm32_AdcInit();
 
     return BspDisplay_Init();
 }
 
-#ifdef APP_LCD_BRINGUP_TEST
-static void App_LcdBringupTest(void)
+#ifdef APP_DISPLAY_BRINGUP_TEST
+static void App_DisplayBringupTest(void)
 {
-    static const ui_color_t colors[] = {
-        UI_COLOR_RED, UI_COLOR_GREEN, (ui_color_t)0x001FU, UI_COLOR_WHITE
+    static const app_color_t colors[] = {
+        APP_COLOR_RED, APP_COLOR_GREEN, APP_COLOR_BLUE, APP_COLOR_WHITE
     };
 
     for (;;)
     {
         for (uint32_t i = 0U; i < 4U; i++)
         {
-            PlatformDisplay_FillRect(0, 0, APP_VIEW_WIDTH, APP_VIEW_HEIGHT,
+            PlatformDisplay_FillRect(0, 0, APP_DISPLAY_WIDTH, APP_DISPLAY_HEIGHT,
                                      colors[i]);
             HAL_Delay(1000U);
         }
@@ -127,8 +133,8 @@ void App_Init(void)
     {
         Error_Handler();
     }
-#ifdef APP_LCD_BRINGUP_TEST
-    App_LcdBringupTest();
+#ifdef APP_DISPLAY_BRINGUP_TEST
+    App_DisplayBringupTest();
 #else
     app_input_t input = AppStm32_ReadInputs();
     AppCore_Init(HAL_GetTick(), &input);
@@ -146,6 +152,7 @@ bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t period_ticks)
     HAL_GPIO_WritePin(Dir_GPIO_Port, Dir_Pin,
                       (direction == APP_MOTION_DIR_UP) ? GPIO_PIN_SET : GPIO_PIN_RESET);
 
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, APP_MOTION_PULSE_WIDTH_TICKS);
     htim1.Instance->ARR = period_ticks - 1U;
     htim1.Instance->EGR = TIM_EGR_UG;
     __HAL_TIM_CLEAR_FLAG(&htim1, TIM_FLAG_UPDATE);
@@ -166,13 +173,20 @@ void PlatformMotion_SetPeriod(uint32_t period_ticks)
 
 void PlatformMotion_Stop(void)
 {
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
     HAL_TIM_PWM_Stop_IT(&htim1, TIM_CHANNEL_1);
+    HAL_GPIO_WritePin(Step_GPIO_Port, Step_Pin, GPIO_PIN_RESET);
+}
+
+bool PlatformMotion_StepIsLow(void)
+{
+    return HAL_GPIO_ReadPin(Step_GPIO_Port, Step_Pin) == GPIO_PIN_RESET;
 }
 
 void PlatformOc_Set(bool active)
 {
     HAL_GPIO_WritePin(Oc_GPIO_Port, Oc_Pin,
-                      active ? GPIO_PIN_SET : GPIO_PIN_RESET);
+                      active ? GPIO_PIN_RESET : GPIO_PIN_SET);
 }
 
 bool PlatformStorage_Load(app_params_t *params)

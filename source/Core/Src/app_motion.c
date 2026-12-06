@@ -16,6 +16,9 @@ static volatile uint32_t s_remaining_steps;
 static volatile uint32_t s_ramp_steps;
 static volatile uint32_t s_period_cruise;
 static volatile app_motion_dir_t s_direction;
+static volatile bool s_bounds_enabled;
+static volatile int32_t s_min_position;
+static volatile int32_t s_max_position;
 
 static uint32_t AppMotion_PeriodFromPps(uint16_t speed_pps)
 {
@@ -136,6 +139,15 @@ static bool AppMotion_Start(app_motion_dir_t direction,
         return true;
     }
 
+    if (s_bounds_enabled && steps > 0U &&
+        ((direction == APP_MOTION_DIR_UP && s_position >= s_max_position) ||
+         (direction == APP_MOTION_DIR_DOWN && s_position <= s_min_position)))
+    {
+        s_jogging = false;
+        s_done = true;
+        return true;
+    }
+
     initial_period = (s_ramp_steps > 0U)
                          ? MOTION_START_PERIOD_TICKS
                          : s_period_cruise;
@@ -195,6 +207,9 @@ void AppMotion_Init(void)
     s_ramp_steps = 0U;
     s_period_cruise = MOTION_START_PERIOD_TICKS;
     s_direction = APP_MOTION_DIR_DOWN;
+    s_bounds_enabled = false;
+    s_min_position = 0;
+    s_max_position = 0;
     PlatformMotion_Stop();
 }
 
@@ -347,6 +362,22 @@ void AppMotion_SetPosition(int32_t position)
     PlatformIrqRestore(irq_state);
 }
 
+bool AppMotion_SetBounds(bool enabled, int32_t min_position, int32_t max_position)
+{
+    uint32_t irq_state;
+
+    if (enabled && min_position >= max_position)
+    {
+        return false;
+    }
+    irq_state = PlatformIrqSave();
+    s_min_position = min_position;
+    s_max_position = max_position;
+    s_bounds_enabled = enabled;
+    PlatformIrqRestore(irq_state);
+    return true;
+}
+
 uint32_t AppMotion_GetPulseCount(void)
 {
     return s_pulse_count;
@@ -366,6 +397,14 @@ void AppMotion_OnPulse(void)
 
     s_pulse_count++;
     s_position += (s_direction == APP_MOTION_DIR_UP) ? 1 : -1;
+
+    if (s_bounds_enabled &&
+        ((s_direction == APP_MOTION_DIR_UP && s_position >= s_max_position) ||
+         (s_direction == APP_MOTION_DIR_DOWN && s_position <= s_min_position)))
+    {
+        AppMotion_Finish();
+        return;
+    }
 
     if (!s_jogging)
     {

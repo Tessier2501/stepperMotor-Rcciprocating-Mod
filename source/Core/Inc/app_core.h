@@ -5,20 +5,41 @@
 #include <stdint.h>
 
 #include "app_params.h"
-#include "app_view.h"
 
-#define APP_BATTERY_LOW_MV 20000U
+#define APP_VBUS_UV_MV            20000U
+#define APP_VBUS_OV_MV            28000U
+#define APP_VBUS_UV_RECOVERY_MV   21000U
+#define APP_VBUS_OV_RECOVERY_MV   27000U
+#define APP_VBUS_ALARM_SAMPLES    4U
+#define APP_VBUS_RECOVERY_SAMPLES 8U
+#define APP_VBUS_SAMPLE_PERIOD_MS 100U
 
 typedef enum
 {
     APP_STATE_MANUAL = 0,
     APP_STATE_HOMING,
-    APP_STATE_MENU,
-    APP_STATE_EDIT,
-    APP_STATE_WELD,
-    APP_STATE_LOW_VOLTAGE,
-    APP_STATE_ERROR
+    APP_STATE_READY,
+    APP_STATE_WELDING,
+    APP_STATE_VOLTAGE_FAULT,
+    APP_STATE_HOMING_FAULT,
+    APP_STATE_FAULT
 } app_state_t;
+
+typedef enum
+{
+    APP_VOLTAGE_NONE = 0,
+    APP_VOLTAGE_UNDER,
+    APP_VOLTAGE_OVER
+} app_voltage_condition_t;
+
+typedef enum
+{
+    APP_ALARM_ACTION_NONE = 0,
+    APP_ALARM_ACTION_COMPLETE_WELD,
+    APP_ALARM_ACTION_RETURN_TOP,
+    APP_ALARM_ACTION_HOMING,
+    APP_ALARM_ACTION_HOLD
+} app_alarm_action_t;
 
 typedef enum
 {
@@ -28,6 +49,7 @@ typedef enum
     APP_WELD_PRE_DELAY,
     APP_WELD_OC,
     APP_WELD_POST_DELAY,
+    APP_WELD_PRESSURE_DELAY,
     APP_WELD_RETURN_TOP
 } app_weld_phase_t;
 
@@ -35,30 +57,31 @@ typedef struct
 {
     bool up_pressed;
     bool down_pressed;
-    bool trig_pressed;
-    bool origin_active;
-    bool foot_pressed;
-    uint16_t battery_mv;
+    bool ok_pressed;
+    bool trigger_pressed;
+    bool limit_active;
+    uint16_t vbus_mv;
 } app_input_t;
 
 typedef struct
 {
     app_state_t state;
     bool homed;
-    app_param_index_t selected_param;
-    app_param_index_t edit_param;
     int32_t position;
     bool moving;
     bool jogging;
-    uint16_t battery_mv;
-    bool battery_low;
+    bool motor_enabled;
+    bool step_low;
+    uint16_t vbus_mv;
+    app_voltage_condition_t voltage_condition;
+    bool weld_committed;
+    app_alarm_action_t alarm_action;
     app_weld_phase_t weld_phase;
 } app_core_status_t;
 
 void AppCore_Init(uint32_t now_ms, const app_input_t *input);
 void AppCore_Process(uint32_t now_ms, const app_input_t *input);
 void AppCore_OnPulse(void);
-void AppCore_GetView(app_view_state_t *view);
 void AppCore_GetStatus(app_core_status_t *status);
 
 #endif

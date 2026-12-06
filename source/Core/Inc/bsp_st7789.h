@@ -1,5 +1,5 @@
-#ifndef BSP_ST7735_H
-#define BSP_ST7735_H
+#ifndef BSP_ST7789_H
+#define BSP_ST7789_H
 
 #include <stdbool.h>
 
