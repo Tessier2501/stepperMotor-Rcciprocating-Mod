@@ -170,6 +170,7 @@ void PlatformDisplay_FillRect(int16_t x, int16_t y, uint16_t width,
     int32_t y1 = y0 + (int32_t)height;
     uint16_t clipped_width;
     uint16_t clipped_height;
+    uint16_t fill_count;
     uint32_t remaining;
 
     if (width == 0U || height == 0U)
@@ -201,13 +202,13 @@ void PlatformDisplay_FillRect(int16_t x, int16_t y, uint16_t width,
     clipped_height = (uint16_t)(y1 - y0);
     BspDisplay_SetWindow((uint16_t)x0, (uint16_t)y0, clipped_width, clipped_height);
 
-    for (uint16_t i = 0U; i < 64U; i++)
+    remaining = (uint32_t)clipped_width * clipped_height;
+    fill_count = (remaining > 64U) ? 64U : (uint16_t)remaining;
+    for (uint16_t i = 0U; i < fill_count; i++)
     {
         s_pixel_buffer[i * 2U] = (uint8_t)(pixel >> 8U);
         s_pixel_buffer[i * 2U + 1U] = (uint8_t)pixel;
     }
-
-    remaining = (uint32_t)clipped_width * clipped_height;
     BspDisplay_BeginPixels();
     while (remaining > 0U)
     {

@@ -7,7 +7,6 @@
 #define APP_MOTION_TIMER_CLOCK_HZ       12000000UL
 #define APP_MOTION_PULSE_WIDTH_TICKS    36U
 #define APP_MOTION_MAX_PERIOD_TICKS     65536UL
-#define APP_MOTION_START_SPEED_PPS      405U
 
 
 typedef enum
@@ -19,7 +18,6 @@ typedef enum
 void AppMotion_Init(void);
 bool AppMotion_StartJog(app_motion_dir_t direction, uint16_t speed_pps);
 bool AppMotion_StartMoveTo(int32_t target_pos, uint16_t speed_pps);
-bool AppMotion_SetTarget(int32_t target_pos, uint16_t speed_pps);
 bool AppMotion_StartRelative(app_motion_dir_t direction, uint32_t steps, uint16_t speed_pps);
 void AppMotion_Stop(void);
 void AppMotion_OnPulse(void);
@@ -30,6 +28,5 @@ int32_t AppMotion_GetPosition(void);
 void AppMotion_SetPosition(int32_t position);
 bool AppMotion_SetBounds(bool enabled, int32_t min_position, int32_t max_position);
 uint32_t AppMotion_GetPulseCount(void);
-app_motion_dir_t AppMotion_GetDirection(void);
 
 #endif

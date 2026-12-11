@@ -12,7 +12,6 @@ typedef enum
     APP_TRIGGER_MODE_TIMED
 } app_trigger_mode_t;
 
-#define APP_PARAMS_DEFAULT_SPEED_PPS       320U
 #define APP_PARAMS_MIN_SPEED_PPS           320U
 #define APP_PARAMS_MAX_SPEED_PPS           22400U
 #define APP_PARAMS_DEFAULT_TRIGGER_MODE    APP_TRIGGER_MODE_TIMED
@@ -23,11 +22,16 @@ typedef enum
 #define APP_PARAMS_MIN_TIME_MS             100U
 #define APP_PARAMS_MAX_TIME_MS             60000U
 
+#define APP_PARAMS_DEFAULT_SPEED_MM_S           2U
+#define APP_PARAMS_DEFAULT_BOTTOM_MM            2U
+#define APP_PARAMS_MOTION_START_SPEED_MM_S      2U
+#define APP_PARAMS_SAFE_SPEED_MM_S              2U
+#define APP_PARAMS_MANUAL_STEP_CENTI_MM         5U
+
 #define APP_HARDWARE_DEFAULT_LEAD_MM_X100       500U
 #define APP_HARDWARE_DEFAULT_TRAVEL_MM          10U
 #define APP_HARDWARE_DEFAULT_STEP_ANGLE_DEG_X10 18U
 #define APP_HARDWARE_DEFAULT_MICROSTEPPING      8U
-#define APP_HARDWARE_DEFAULT_GEAR_RATIO_X100    100U
 
 typedef struct
 {
@@ -52,11 +56,10 @@ bool AppParams_Save(const app_params_t *params);
 bool AppParams_SetHardwareConfig(app_params_t *params,
                                  const app_motor_config_t *hardware);
 uint32_t AppParams_GetPulsesPerMm(const app_params_t *params);
+uint16_t AppParams_GetSafePps(const app_params_t *params);
+uint16_t AppParams_GetMotionStartPps(const app_params_t *params);
+uint32_t AppParams_GetManualStepPulses(const app_params_t *params);
 int32_t AppParams_GetTopLimit(const app_params_t *params);
 int32_t AppParams_GetBottomLimit(const app_params_t *params);
-bool AppParams_SetHiddenTimings(app_params_t *params, uint16_t pre_trig_ms,
-                                uint16_t post_trig_ms);
-uint16_t AppParams_GetPreTrigMs(const app_params_t *params);
-uint16_t AppParams_GetPostTrigMs(const app_params_t *params);
 
 #endif

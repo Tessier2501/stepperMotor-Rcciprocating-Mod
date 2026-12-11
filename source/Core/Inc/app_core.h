@@ -21,8 +21,7 @@ typedef enum
     APP_STATE_READY,
     APP_STATE_WELDING,
     APP_STATE_VOLTAGE_FAULT,
-    APP_STATE_HOMING_FAULT,
-    APP_STATE_FAULT
+    APP_STATE_HOMING_FAULT
 } app_state_t;
 
 typedef enum
@@ -81,7 +80,6 @@ typedef struct
 
 void AppCore_Init(uint32_t now_ms, const app_input_t *input);
 void AppCore_Process(uint32_t now_ms, const app_input_t *input);
-void AppCore_OnPulse(void);
 void AppCore_GetStatus(app_core_status_t *status);
 
 #endif

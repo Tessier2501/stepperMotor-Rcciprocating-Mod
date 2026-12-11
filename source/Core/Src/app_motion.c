@@ -2,9 +2,6 @@
 #include "app_params.h"
 #include "app_platform.h"
 
-#define MOTION_START_PERIOD_TICKS \
-    ((APP_MOTION_TIMER_CLOCK_HZ + (APP_MOTION_START_SPEED_PPS / 2U)) / \
-     APP_MOTION_START_SPEED_PPS)
 #define MOTION_RAMP_POINTS 150U
 
 static volatile bool s_moving;
@@ -15,6 +12,7 @@ static volatile uint32_t s_pulse_count;
 static volatile uint32_t s_remaining_steps;
 static volatile uint32_t s_ramp_steps;
 static volatile uint32_t s_period_cruise;
+static volatile uint32_t s_start_period;
 static volatile app_motion_dir_t s_direction;
 static volatile bool s_bounds_enabled;
 static volatile int32_t s_min_position;
@@ -39,31 +37,39 @@ static uint32_t AppMotion_PeriodFromPps(uint16_t speed_pps)
     return period;
 }
 
-static uint32_t AppMotion_RampPeriod(uint32_t point)
+static uint32_t AppMotion_StartPeriod(void)
 {
-    int64_t start = (int64_t)MOTION_START_PERIOD_TICKS;
-    int64_t target = (int64_t)s_period_cruise;
-    int64_t delta;
+    uint16_t speed_pps = AppParams_GetMotionStartPps(AppParams_Get());
+    uint32_t period;
 
-    if (point >= MOTION_RAMP_POINTS)
+    if (speed_pps < APP_PARAMS_MIN_SPEED_PPS ||
+        speed_pps > APP_PARAMS_MAX_SPEED_PPS)
     {
-        point = MOTION_RAMP_POINTS - 1U;
+        return 0U;
     }
 
-    delta = target - start;
-    return (uint32_t)(start + ((delta * (int64_t)point) /
-                              (int64_t)(MOTION_RAMP_POINTS - 1U)));
+    period = (APP_MOTION_TIMER_CLOCK_HZ + (speed_pps / 2U)) / speed_pps;
+    if (period <= APP_MOTION_PULSE_WIDTH_TICKS ||
+        period > APP_MOTION_MAX_PERIOD_TICKS)
+    {
+        return 0U;
+    }
+    return period;
+}
+
+static uint32_t AppMotion_RampPeriod(uint32_t point)
+{
+    int32_t start = (int32_t)s_start_period;
+    int32_t target = (int32_t)s_period_cruise;
+    int32_t delta = target - start;
+
+    return (uint32_t)(start + ((delta * (int32_t)point) /
+                              (int32_t)(MOTION_RAMP_POINTS - 1U)));
 }
 
 static void AppMotion_UpdatePeriod(void)
 {
     uint32_t point;
-
-    if (s_jogging || s_ramp_steps < 2U)
-    {
-        PlatformMotion_SetPeriod(s_period_cruise);
-        return;
-    }
 
     if (s_pulse_count < s_ramp_steps)
     {
@@ -72,8 +78,7 @@ static void AppMotion_UpdatePeriod(void)
     }
     else if (s_remaining_steps < s_ramp_steps)
     {
-        uint32_t remaining = (s_remaining_steps > 0U) ? (s_remaining_steps - 1U) : 0U;
-        point = (remaining * (MOTION_RAMP_POINTS - 1U)) /
+        point = ((s_remaining_steps - 1U) * (MOTION_RAMP_POINTS - 1U)) /
                 (s_ramp_steps - 1U);
     }
     else
@@ -99,14 +104,26 @@ static bool AppMotion_Start(app_motion_dir_t direction,
                             bool use_ramp)
 {
     uint32_t initial_period;
+    uint32_t start_period;
 
-    AppMotion_Stop();
+    if (s_moving)
+    {
+        AppMotion_Stop();
+    }
+    else
+    {
+        s_jogging = false;
+        s_done = false;
+        s_ramp_steps = 0U;
+    }
 
+    start_period = AppMotion_StartPeriod();
     s_period_cruise = AppMotion_PeriodFromPps(speed_pps);
-    if (s_period_cruise == 0U)
+    if (start_period == 0U || s_period_cruise == 0U)
     {
         return false;
     }
+    s_start_period = start_period;
 
     s_direction = direction;
     s_jogging = jogging;
@@ -115,7 +132,7 @@ static bool AppMotion_Start(app_motion_dir_t direction,
     s_done = false;
 
     if (jogging || steps == 0U || !use_ramp ||
-        s_period_cruise >= MOTION_START_PERIOD_TICKS)
+        s_period_cruise >= s_start_period)
     {
         s_ramp_steps = 0U;
     }
@@ -149,7 +166,7 @@ static bool AppMotion_Start(app_motion_dir_t direction,
     }
 
     initial_period = (s_ramp_steps > 0U)
-                         ? MOTION_START_PERIOD_TICKS
+                         ? s_start_period
                          : s_period_cruise;
     s_moving = true;
 
@@ -164,38 +181,6 @@ static bool AppMotion_Start(app_motion_dir_t direction,
     return true;
 }
 
-static bool AppMotion_StartFixedMoveTo(int32_t target_pos, uint16_t speed_pps)
-{
-    int64_t delta;
-    app_motion_dir_t direction;
-
-    if (s_moving)
-    {
-        AppMotion_Stop();
-    }
-
-    delta = (int64_t)target_pos - (int64_t)s_position;
-    if (delta == 0)
-    {
-        s_done = true;
-        return true;
-    }
-    if (delta > 0)
-    {
-        direction = APP_MOTION_DIR_UP;
-    }
-    else
-    {
-        direction = APP_MOTION_DIR_DOWN;
-        delta = -delta;
-    }
-    if (delta > UINT32_MAX)
-    {
-        return false;
-    }
-    return AppMotion_Start(direction, (uint32_t)delta, speed_pps, false, false);
-}
-
 void AppMotion_Init(void)
 {
     s_moving = false;
@@ -205,7 +190,8 @@ void AppMotion_Init(void)
     s_pulse_count = 0U;
     s_remaining_steps = 0U;
     s_ramp_steps = 0U;
-    s_period_cruise = MOTION_START_PERIOD_TICKS;
+    s_period_cruise = 0U;
+    s_start_period = 0U;
     s_direction = APP_MOTION_DIR_DOWN;
     s_bounds_enabled = false;
     s_min_position = 0;
@@ -231,7 +217,6 @@ bool AppMotion_StartMoveTo(int32_t target_pos, uint16_t speed_pps)
     delta = (int64_t)target_pos - (int64_t)s_position;
     if (delta == 0)
     {
-        AppMotion_Stop();
         s_done = true;
         return true;
     }
@@ -244,81 +229,12 @@ bool AppMotion_StartMoveTo(int32_t target_pos, uint16_t speed_pps)
         direction = APP_MOTION_DIR_DOWN;
         delta = -delta;
     }
-    if (delta > UINT32_MAX)
-    {
-        return false;
-    }
     return AppMotion_Start(direction, (uint32_t)delta, speed_pps, false, true);
 }
 
 bool AppMotion_StartRelative(app_motion_dir_t direction, uint32_t steps, uint16_t speed_pps)
 {
     return AppMotion_Start(direction, steps, speed_pps, false, true);
-}
-
-bool AppMotion_SetTarget(int32_t target_pos, uint16_t speed_pps)
-{
-    int64_t delta;
-    app_motion_dir_t direction;
-    uint32_t period_cruise;
-    uint32_t irq_state;
-    bool moving;
-    bool jogging;
-
-    period_cruise = AppMotion_PeriodFromPps(speed_pps);
-    if (period_cruise == 0U)
-    {
-        return false;
-    }
-
-    irq_state = PlatformIrqSave();
-    moving = s_moving;
-    jogging = s_jogging;
-
-    if (!moving || jogging)
-    {
-        PlatformIrqRestore(irq_state);
-        if (jogging)
-        {
-            AppMotion_Stop();
-        }
-        return AppMotion_StartFixedMoveTo(target_pos, speed_pps);
-    }
-
-    delta = (int64_t)target_pos - (int64_t)s_position;
-    if (delta == 0)
-    {
-        PlatformIrqRestore(irq_state);
-        AppMotion_Stop();
-        s_done = true;
-        return true;
-    }
-
-    direction = (delta > 0) ? APP_MOTION_DIR_UP : APP_MOTION_DIR_DOWN;
-    if (direction != s_direction)
-    {
-        PlatformIrqRestore(irq_state);
-        AppMotion_Stop();
-        return AppMotion_StartFixedMoveTo(target_pos, speed_pps);
-    }
-
-    if (delta < 0)
-    {
-        delta = -delta;
-    }
-    if (delta > UINT32_MAX)
-    {
-        PlatformIrqRestore(irq_state);
-        return false;
-    }
-
-    s_remaining_steps = (uint32_t)delta;
-    s_ramp_steps = 0U;
-    s_period_cruise = period_cruise;
-    s_done = false;
-    PlatformMotion_SetPeriod(s_period_cruise);
-    PlatformIrqRestore(irq_state);
-    return true;
 }
 
 void AppMotion_Stop(void)
@@ -383,11 +299,6 @@ uint32_t AppMotion_GetPulseCount(void)
     return s_pulse_count;
 }
 
-app_motion_dir_t AppMotion_GetDirection(void)
-{
-    return s_direction;
-}
-
 void AppMotion_OnPulse(void)
 {
     if (!s_moving)
@@ -419,5 +330,8 @@ void AppMotion_OnPulse(void)
         }
     }
 
-    AppMotion_UpdatePeriod();
+    if (s_ramp_steps >= 2U)
+    {
+        AppMotion_UpdatePeriod();
+    }
 }

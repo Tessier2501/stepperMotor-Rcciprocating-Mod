@@ -12,7 +12,7 @@
 #define PARAMS_FLASH_ADDR          (PARAMS_FLASH_PAGE_ADDR + 0x100UL)
 #define VBUS_ADC_CHANNEL        8U
 #define VBUS_ADC_SAMPLES        4U
-#define VBUS_ADC_REF_MV         3145U
+#define VBUS_ADC_REF_MV         3300U
 #define VBUS_DIVIDER            11U
 #define VBUS_ADC_MAX            4095U
 
@@ -78,16 +78,17 @@ static uint16_t AppStm32_ReadVbusMv(uint32_t now)
     return s_vbus_mv;
 }
 
-static app_input_t AppStm32_ReadInputs(void)
+static app_input_t AppStm32_ReadInputs(uint32_t now)
 {
     app_input_t input;
+    uint32_t input_bits = GPIOB->IDR;
 
-    input.up_pressed = HAL_GPIO_ReadPin(Up_GPIO_Port, Up_Pin) == GPIO_PIN_RESET;
-    input.down_pressed = HAL_GPIO_ReadPin(Down_GPIO_Port, Down_Pin) == GPIO_PIN_RESET;
-    input.ok_pressed = HAL_GPIO_ReadPin(Ok_GPIO_Port, Ok_Pin) == GPIO_PIN_RESET;
-    input.limit_active = HAL_GPIO_ReadPin(Limit_GPIO_Port, Limit_Pin) == GPIO_PIN_RESET;
-    input.trigger_pressed = HAL_GPIO_ReadPin(Trigger_GPIO_Port, Trigger_Pin) == GPIO_PIN_RESET;
-    input.vbus_mv = AppStm32_ReadVbusMv(HAL_GetTick());
+    input.up_pressed = (input_bits & Up_Pin) == 0U;
+    input.down_pressed = (input_bits & Down_Pin) == 0U;
+    input.ok_pressed = (input_bits & Ok_Pin) == 0U;
+    input.limit_active = (input_bits & Limit_Pin) == 0U;
+    input.trigger_pressed = (input_bits & Trigger_Pin) == 0U;
+    input.vbus_mv = AppStm32_ReadVbusMv(now);
     return input;
 }
 
@@ -136,15 +137,17 @@ void App_Init(void)
 #ifdef APP_DISPLAY_BRINGUP_TEST
     App_DisplayBringupTest();
 #else
-    app_input_t input = AppStm32_ReadInputs();
-    AppCore_Init(HAL_GetTick(), &input);
+    uint32_t now = HAL_GetTick();
+    app_input_t input = AppStm32_ReadInputs(now);
+    AppCore_Init(now, &input);
 #endif
 }
 
 void App_Process(void)
 {
-    app_input_t input = AppStm32_ReadInputs();
-    AppCore_Process(HAL_GetTick(), &input);
+    uint32_t now = HAL_GetTick();
+    app_input_t input = AppStm32_ReadInputs(now);
+    AppCore_Process(now, &input);
 }
 
 bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t period_ticks)
@@ -186,7 +189,7 @@ bool PlatformMotion_StepIsLow(void)
 void PlatformOc_Set(bool active)
 {
     HAL_GPIO_WritePin(Oc_GPIO_Port, Oc_Pin,
-                      active ? GPIO_PIN_RESET : GPIO_PIN_SET);
+                      active ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
 bool PlatformStorage_Load(app_params_t *params)
@@ -204,7 +207,11 @@ bool PlatformStorage_Save(const app_params_t *params)
     uint32_t irq_state;
     bool ok = true;
 
-    memset(bytes, 0, sizeof(bytes));
+    if (AppMotion_IsMoving())
+    {
+        return false;
+    }
+
     memcpy(bytes, params, sizeof(*params));
 
     irq_state = PlatformIrqSave();
@@ -258,6 +265,6 @@ void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM1)
     {
-        AppCore_OnPulse();
+        AppMotion_OnPulse();
     }
 }

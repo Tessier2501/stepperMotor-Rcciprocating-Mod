@@ -6,9 +6,8 @@
 #include <stdint.h>
 
 #define APP_UNITS_TOP_CLEARANCE_MM  1U
-#define APP_UNITS_DEFAULT_TOP_MM    1U
-#define APP_UNITS_DEFAULT_BOTTOM_MM 6U
 #define APP_UNITS_MIN_TRAVEL_MM     2U
+#define APP_UNITS_MAX_TRAVEL_MM     100U
 
 typedef struct
 {
@@ -16,7 +15,6 @@ typedef struct
     uint16_t travel_mm;
     uint16_t step_angle_deg_x10;
     uint16_t microstepping;
-    uint16_t gear_ratio_x100;
 } app_motor_config_t;
 
 static inline uint32_t AppUnits_FullStepsPerRev(const app_motor_config_t *motor)
@@ -38,8 +36,7 @@ static inline uint32_t AppUnits_PulsesPerMm(const app_motor_config_t *motor)
 
     if (motor == NULL ||
         motor->lead_mm_x100 == 0U ||
-        motor->microstepping == 0U ||
-        motor->gear_ratio_x100 == 0U)
+        motor->microstepping == 0U)
     {
         return 0U;
     }
@@ -50,35 +47,13 @@ static inline uint32_t AppUnits_PulsesPerMm(const app_motor_config_t *motor)
         return 0U;
     }
 
-    pulses = ((uint64_t)full_steps * motor->microstepping *
-              motor->gear_ratio_x100) / motor->lead_mm_x100;
+    pulses = ((uint64_t)full_steps * motor->microstepping * 100U) /
+             motor->lead_mm_x100;
     if (pulses == 0U || pulses > UINT32_MAX)
     {
         return 0U;
     }
     return (uint32_t)pulses;
-}
-
-static inline bool AppUnits_MotorConfigValid(const app_motor_config_t *motor)
-{
-    uint32_t pulses_per_mm;
-
-    if (motor == NULL ||
-        motor->travel_mm < APP_UNITS_MIN_TRAVEL_MM ||
-        motor->step_angle_deg_x10 == 0U ||
-        motor->microstepping == 0U ||
-        motor->gear_ratio_x100 == 0U)
-    {
-        return false;
-    }
-
-    pulses_per_mm = AppUnits_PulsesPerMm(motor);
-    if (pulses_per_mm == 0U)
-    {
-        return false;
-    }
-
-    return ((uint64_t)motor->travel_mm * pulses_per_mm) <= INT32_MAX;
 }
 
 static inline int32_t AppUnits_CentiMmToPulses(int32_t centi_mm,
@@ -134,42 +109,39 @@ static inline uint32_t AppUnits_PpsToCentiMmPerSec(uint16_t pps,
     return (uint32_t)(((uint64_t)pps * 100U) / pulses_per_mm);
 }
 
-static inline int32_t AppUnits_TopLimitPulses(const app_motor_config_t *motor)
+static inline uint32_t AppUnits_MmPerSecToPps(uint32_t mm_per_s,
+                                              uint32_t pulses_per_mm)
 {
-    uint32_t pulses_per_mm = AppUnits_PulsesPerMm(motor);
+    return mm_per_s * pulses_per_mm;
+}
 
+static inline int32_t AppUnits_TopLimitPulses(uint32_t pulses_per_mm)
+{
     if (pulses_per_mm == 0U)
     {
         return 0;
     }
-    return -AppUnits_CentiMmToPulses(
-        (int32_t)(APP_UNITS_TOP_CLEARANCE_MM * 100U), pulses_per_mm);
+    return -(int32_t)((uint64_t)APP_UNITS_TOP_CLEARANCE_MM * pulses_per_mm);
 }
 
-static inline int32_t AppUnits_BottomLimitPulses(const app_motor_config_t *motor)
+static inline int32_t AppUnits_BottomLimitPulses(uint32_t pulses_per_mm,
+                                                 uint16_t travel_mm)
 {
-    uint32_t pulses_per_mm = AppUnits_PulsesPerMm(motor);
-
-    if (motor == NULL || pulses_per_mm == 0U)
+    if (pulses_per_mm == 0U)
     {
         return 0;
     }
-    return -AppUnits_CentiMmToPulses((int32_t)motor->travel_mm * 100,
-                                     pulses_per_mm);
+    return -(int32_t)((uint64_t)travel_mm * pulses_per_mm);
 }
 
-static inline uint32_t AppUnits_TravelPulses(const app_motor_config_t *motor)
+static inline uint32_t AppUnits_TravelPulses(uint32_t pulses_per_mm,
+                                             uint16_t travel_mm)
 {
-    uint32_t pulses_per_mm = AppUnits_PulsesPerMm(motor);
-    int32_t pulses;
-
-    if (motor == NULL || pulses_per_mm == 0U)
+    if (pulses_per_mm == 0U)
     {
         return 0U;
     }
-    pulses = AppUnits_CentiMmToPulses((int32_t)motor->travel_mm * 100,
-                                      pulses_per_mm);
-    return (pulses > 0) ? (uint32_t)pulses : 0U;
+    return (uint32_t)((uint64_t)travel_mm * pulses_per_mm);
 }
 
 #endif

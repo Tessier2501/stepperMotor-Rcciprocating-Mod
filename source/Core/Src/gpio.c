@@ -45,8 +45,8 @@ void MX_GPIO_Init(void)
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
-  HAL_GPIO_WritePin(GPIOA, LCD_BLK_Pin|LCD_CS_Pin|LCD_RESET_Pin|Oc_Pin, GPIO_PIN_SET);
-  HAL_GPIO_WritePin(GPIOA, LCD_DC_Pin|Dir_Pin|En_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, LCD_BLK_Pin|LCD_CS_Pin|LCD_RESET_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, LCD_DC_Pin|Dir_Pin|En_Pin|Oc_Pin, GPIO_PIN_RESET);
 
   GPIO_InitStruct.Pin = LCD_BLK_Pin|LCD_CS_Pin|LCD_DC_Pin|LCD_RESET_Pin|
                         Dir_Pin|En_Pin|Oc_Pin;
