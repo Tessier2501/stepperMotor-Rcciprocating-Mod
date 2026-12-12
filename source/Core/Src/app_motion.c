@@ -37,26 +37,6 @@ static uint32_t AppMotion_PeriodFromPps(uint16_t speed_pps)
     return period;
 }
 
-static uint32_t AppMotion_StartPeriod(void)
-{
-    uint16_t speed_pps = AppParams_GetMotionStartPps(AppParams_Get());
-    uint32_t period;
-
-    if (speed_pps < APP_PARAMS_MIN_SPEED_PPS ||
-        speed_pps > APP_PARAMS_MAX_SPEED_PPS)
-    {
-        return 0U;
-    }
-
-    period = (APP_MOTION_TIMER_CLOCK_HZ + (speed_pps / 2U)) / speed_pps;
-    if (period <= APP_MOTION_PULSE_WIDTH_TICKS ||
-        period > APP_MOTION_MAX_PERIOD_TICKS)
-    {
-        return 0U;
-    }
-    return period;
-}
-
 static uint32_t AppMotion_RampPeriod(uint32_t point)
 {
     int32_t start = (int32_t)s_start_period;
@@ -97,6 +77,7 @@ static void AppMotion_Finish(void)
     s_done = true;
 }
 
+__attribute__((noinline, noclone))
 static bool AppMotion_Start(app_motion_dir_t direction,
                             uint32_t steps,
                             uint16_t speed_pps,
@@ -110,14 +91,12 @@ static bool AppMotion_Start(app_motion_dir_t direction,
     {
         AppMotion_Stop();
     }
-    else
-    {
-        s_jogging = false;
-        s_done = false;
-        s_ramp_steps = 0U;
-    }
+    s_jogging = false;
+    s_done = false;
+    s_ramp_steps = 0U;
 
-    start_period = AppMotion_StartPeriod();
+    start_period = AppMotion_PeriodFromPps(
+        AppParams_GetMotionStartPps(AppParams_Get()));
     s_period_cruise = AppMotion_PeriodFromPps(speed_pps);
     if (start_period == 0U || s_period_cruise == 0U)
     {
@@ -129,7 +108,6 @@ static bool AppMotion_Start(app_motion_dir_t direction,
     s_jogging = jogging;
     s_remaining_steps = steps;
     s_pulse_count = 0U;
-    s_done = false;
 
     if (jogging || steps == 0U || !use_ramp ||
         s_period_cruise >= s_start_period)
@@ -151,7 +129,6 @@ static bool AppMotion_Start(app_motion_dir_t direction,
 
     if (!jogging && steps == 0U)
     {
-        s_jogging = false;
         s_done = true;
         return true;
     }
@@ -237,7 +214,7 @@ bool AppMotion_StartRelative(app_motion_dir_t direction, uint32_t steps, uint16_
     return AppMotion_Start(direction, steps, speed_pps, false, true);
 }
 
-void AppMotion_Stop(void)
+__attribute__((noinline, noclone)) void AppMotion_Stop(void)
 {
     uint32_t irq_state = PlatformIrqSave();
 

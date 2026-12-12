@@ -462,22 +462,8 @@ static void App_StartWeld(uint32_t now)
     const app_params_t *params = AppParams_Get();
     uint16_t speed_pps;
 
-    if (!s_homed)
-    {
-        App_FailHoming();
-        return;
-    }
-    if (App_VoltageAlarmActive())
-    {
-        return;
-    }
     if (!App_WeldCooldownElapsed(now))
     {
-        return;
-    }
-    if (!App_EnableMotionBounds())
-    {
-        App_FailHoming();
         return;
     }
 
@@ -811,9 +797,9 @@ static void App_ProcessManualControls(uint32_t now)
     }
 }
 
-static void App_ProcessTrigger(uint32_t now)
+static void App_ProcessTrigger(uint32_t now, bool trigger_allowed)
 {
-    if (!App_ButtonPressed(&s_trigger) || !s_homed)
+    if (!trigger_allowed || !App_ButtonPressed(&s_trigger) || !s_homed)
     {
         return;
     }
@@ -895,7 +881,7 @@ void AppCore_Process(uint32_t now, const app_input_t *input)
             break;
 
         case APP_STATE_READY:
-            App_ProcessTrigger(now);
+            App_ProcessTrigger(now, input->trigger_allowed);
             break;
 
         case APP_STATE_HOMING_FAULT:
@@ -913,6 +899,34 @@ void AppCore_Process(uint32_t now, const app_input_t *input)
     }
 
     App_UpdateHistory();
+}
+
+void AppCore_EnterManual(void)
+{
+    AppMotion_Stop();
+    App_DisableMotionBounds();
+    PlatformOc_Set(false);
+    s_homed = false;
+    s_state = APP_STATE_MANUAL;
+    s_weld_phase = APP_WELD_NONE;
+    s_weld_committed = false;
+    s_alarm_action = APP_ALARM_ACTION_NONE;
+}
+
+bool AppCore_PreviewPosition(int32_t target_pos)
+{
+    if (s_state != APP_STATE_READY || !s_homed ||
+        App_VoltageAlarmActive())
+    {
+        return false;
+    }
+    if (!AppMotion_StartMoveTo(target_pos,
+                               AppParams_GetSafePps(AppParams_Get())))
+    {
+        App_FailHoming();
+        return false;
+    }
+    return true;
 }
 
 void AppCore_GetStatus(app_core_status_t *status)

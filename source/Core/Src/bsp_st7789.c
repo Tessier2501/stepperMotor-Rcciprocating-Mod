@@ -40,6 +40,7 @@ static void BspDisplay_Sync(void)
     }
 }
 
+__attribute__((noinline, noclone))
 static void BspDisplay_CommandData(uint8_t command, const uint8_t *data,
                                    uint16_t length)
 {
@@ -59,6 +60,7 @@ static void BspDisplay_CommandData(uint8_t command, const uint8_t *data,
     HAL_GPIO_WritePin(BSP_LCD_PORT, BSP_LCD_CS_PIN, GPIO_PIN_SET);
 }
 
+__attribute__((noinline, noclone))
 static void BspDisplay_SetWindow(uint16_t x, uint16_t y, uint16_t width,
                                  uint16_t height)
 {
@@ -272,6 +274,104 @@ void PlatformDisplay_DrawBitmap(int16_t x, int16_t y, uint16_t width,
                              (source_column >> 3U)] &
                         (uint8_t)(1U << (source_column & 7U))) != 0U;
             uint16_t pixel = set ? foreground_pixel : background_pixel;
+
+            s_pixel_buffer[index * 2U] = (uint8_t)(pixel >> 8U);
+            s_pixel_buffer[index * 2U + 1U] = (uint8_t)pixel;
+            index++;
+            if (index == 64U)
+            {
+                BspDisplay_FlushPixels(index);
+                index = 0U;
+            }
+        }
+    }
+
+    if (index > 0U)
+    {
+        BspDisplay_FlushPixels(index);
+    }
+    BspDisplay_EndPixels();
+}
+
+
+static uint16_t BspDisplay_Blend565(uint16_t foreground, uint16_t background,
+                                    uint8_t alpha)
+{
+    uint32_t inverse = 3U - alpha;
+
+    if (alpha == 0U)
+    {
+        return background;
+    }
+    if (alpha == 3U)
+    {
+        return foreground;
+    }
+
+    uint32_t red = ((((foreground >> 11U) & 0x1FU) * alpha +
+                     ((background >> 11U) & 0x1FU) * inverse + 1U) / 3U);
+    uint32_t green = ((((foreground >> 5U) & 0x3FU) * alpha +
+                       ((background >> 5U) & 0x3FU) * inverse + 1U) / 3U);
+    uint32_t blue = (((foreground & 0x1FU) * alpha +
+                      (background & 0x1FU) * inverse + 1U) / 3U);
+    return (uint16_t)((red << 11U) | (green << 5U) | blue);
+}
+
+void PlatformDisplay_DrawBitmap2(int16_t x, int16_t y, uint16_t width,
+                                 uint16_t height, const uint8_t *bits,
+                                 app_color_t foreground, app_color_t background)
+{
+    uint16_t row_bytes;
+    uint16_t foreground_pixel = (uint16_t)foreground;
+    uint16_t background_pixel = (uint16_t)background;
+    int32_t x0 = x;
+    int32_t y0 = y;
+    int32_t x1 = x0 + (int32_t)width;
+    int32_t y1 = y0 + (int32_t)height;
+    uint16_t index = 0U;
+
+    if (bits == NULL || width == 0U || height == 0U)
+    {
+        return;
+    }
+    if (x0 < 0)
+    {
+        x0 = 0;
+    }
+    if (y0 < 0)
+    {
+        y0 = 0;
+    }
+    if (x1 > (int32_t)APP_DISPLAY_WIDTH)
+    {
+        x1 = (int32_t)APP_DISPLAY_WIDTH;
+    }
+    if (y1 > (int32_t)APP_DISPLAY_HEIGHT)
+    {
+        y1 = (int32_t)APP_DISPLAY_HEIGHT;
+    }
+    if (x1 <= x0 || y1 <= y0)
+    {
+        return;
+    }
+
+    row_bytes = (uint16_t)(((uint32_t)width * 2U + 7U) / 8U);
+    BspDisplay_SetWindow((uint16_t)x0, (uint16_t)y0,
+                         (uint16_t)(x1 - x0), (uint16_t)(y1 - y0));
+    BspDisplay_BeginPixels();
+
+    for (int32_t row = y0; row < y1; row++)
+    {
+        uint16_t source_row = (uint16_t)(row - y);
+        for (int32_t column = x0; column < x1; column++)
+        {
+            uint16_t source_column = (uint16_t)(column - x);
+            uint8_t packed = bits[(uint32_t)source_row * row_bytes +
+                                  (source_column >> 2U)];
+            uint8_t shift = (uint8_t)(6U - ((source_column & 3U) * 2U));
+            uint8_t alpha = (uint8_t)((packed >> shift) & 0x03U);
+            uint16_t pixel = BspDisplay_Blend565(
+                foreground_pixel, background_pixel, alpha);
 
             s_pixel_buffer[index * 2U] = (uint8_t)(pixel >> 8U);
             s_pixel_buffer[index * 2U + 1U] = (uint8_t)pixel;

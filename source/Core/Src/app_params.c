@@ -49,9 +49,7 @@ uint16_t AppParams_GetMotionStartPps(const app_params_t *params)
 
 uint32_t AppParams_GetManualStepPulses(const app_params_t *params)
 {
-    return (uint32_t)AppUnits_CentiMmToPulses(
-        (int32_t)APP_PARAMS_MANUAL_STEP_CENTI_MM,
-        AppParams_GetPulsesPerMm(params));
+    return AppParams_GetPulsesPerMm(params) / 20U;
 }
 
 int32_t AppParams_GetTopLimit(const app_params_t *params)

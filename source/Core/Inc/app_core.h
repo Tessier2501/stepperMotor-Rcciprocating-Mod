@@ -58,6 +58,7 @@ typedef struct
     bool down_pressed;
     bool ok_pressed;
     bool trigger_pressed;
+    bool trigger_allowed;
     bool limit_active;
     uint16_t vbus_mv;
 } app_input_t;
@@ -81,5 +82,7 @@ typedef struct
 void AppCore_Init(uint32_t now_ms, const app_input_t *input);
 void AppCore_Process(uint32_t now_ms, const app_input_t *input);
 void AppCore_GetStatus(app_core_status_t *status);
+void AppCore_EnterManual(void);
+bool AppCore_PreviewPosition(int32_t target_pos);
 
 #endif

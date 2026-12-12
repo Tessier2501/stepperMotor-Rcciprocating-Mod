@@ -78,27 +78,6 @@ static inline int32_t AppUnits_CentiMmToPulses(int32_t centi_mm,
     return (int32_t)value;
 }
 
-static inline int32_t AppUnits_PulsesToCentiMm(int32_t pulses,
-                                               uint32_t pulses_per_mm)
-{
-    int64_t value;
-
-    if (pulses_per_mm == 0U)
-    {
-        return 0;
-    }
-    value = ((int64_t)pulses * 100) / pulses_per_mm;
-    if (value > INT32_MAX)
-    {
-        return INT32_MAX;
-    }
-    if (value < INT32_MIN)
-    {
-        return INT32_MIN;
-    }
-    return (int32_t)value;
-}
-
 static inline uint32_t AppUnits_PpsToCentiMmPerSec(uint16_t pps,
                                                    uint32_t pulses_per_mm)
 {
@@ -106,7 +85,7 @@ static inline uint32_t AppUnits_PpsToCentiMmPerSec(uint16_t pps,
     {
         return 0U;
     }
-    return (uint32_t)(((uint64_t)pps * 100U) / pulses_per_mm);
+    return ((uint32_t)pps * 100U) / pulses_per_mm;
 }
 
 static inline uint32_t AppUnits_MmPerSecToPps(uint32_t mm_per_s,

@@ -1,4 +1,4 @@
-#ifndef APP_PLATFORM_H
+﻿#ifndef APP_PLATFORM_H
 #define APP_PLATFORM_H
 
 #include <stdbool.h>
@@ -15,8 +15,11 @@ typedef enum
     APP_COLOR_BLACK = 0x0000,
     APP_COLOR_WHITE = 0xFFFF,
     APP_COLOR_RED = 0xF800,
+    APP_COLOR_DARK_RED = 0xC000,
     APP_COLOR_GREEN = 0x07E0,
-    APP_COLOR_BLUE = 0x001F
+    APP_COLOR_BLUE = 0x001F,
+    APP_COLOR_YELLOW = 0xFFE0,
+    APP_COLOR_CYAN = 0x059E
 } app_color_t;
 
 bool Platform_Init(void);
@@ -27,6 +30,9 @@ void PlatformDisplay_FillRect(int16_t x, int16_t y, uint16_t width,
 void PlatformDisplay_DrawBitmap(int16_t x, int16_t y, uint16_t width,
                                 uint16_t height, const uint8_t *bits,
                                 app_color_t foreground, app_color_t background);
+void PlatformDisplay_DrawBitmap2(int16_t x, int16_t y, uint16_t width,
+                                 uint16_t height, const uint8_t *bits,
+                                 app_color_t foreground, app_color_t background);
 void PlatformDisplay_Present(void);
 
 bool PlatformStorage_Load(app_params_t *params);

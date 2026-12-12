@@ -5,6 +5,7 @@
 #include "bsp_st7789.h"
 #include "main.h"
 #include "tim.h"
+#include "ui_runtime.h"
 
 #include <string.h>
 
@@ -88,6 +89,7 @@ static app_input_t AppStm32_ReadInputs(uint32_t now)
     input.ok_pressed = (input_bits & Ok_Pin) == 0U;
     input.limit_active = (input_bits & Limit_Pin) == 0U;
     input.trigger_pressed = (input_bits & Trigger_Pin) == 0U;
+    input.trigger_allowed = false;
     input.vbus_mv = AppStm32_ReadVbusMv(now);
     return input;
 }
@@ -139,7 +141,12 @@ void App_Init(void)
 #else
     uint32_t now = HAL_GetTick();
     app_input_t input = AppStm32_ReadInputs(now);
+    app_core_status_t status;
+
     AppCore_Init(now, &input);
+    AppCore_GetStatus(&status);
+    UiRuntime_Init(now, input.up_pressed, input.down_pressed,
+                   input.ok_pressed, &status);
 #endif
 }
 
@@ -147,7 +154,13 @@ void App_Process(void)
 {
     uint32_t now = HAL_GetTick();
     app_input_t input = AppStm32_ReadInputs(now);
+    app_core_status_t status;
+
+    input.trigger_allowed = UiRuntime_AllowsFoot();
     AppCore_Process(now, &input);
+    AppCore_GetStatus(&status);
+    UiRuntime_Process(now, input.up_pressed, input.down_pressed,
+                      input.ok_pressed, &status, AppParams_Get());
 }
 
 bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t period_ticks)
