@@ -38,8 +38,8 @@ void UiDraw_Header(const char *title, const char *value,
                                  : APP_COLOR_BLACK;
 
     PlatformDisplay_FillRect(0, 0, APP_DISPLAY_WIDTH, 32, background);
-    UiText_Draw(4, 25, title, UI_TEXT_REGULAR, foreground, background);
-    UiText_DrawRight(APP_DISPLAY_WIDTH - 4, 25, value, UI_TEXT_REGULAR,
+    UiText_Draw(16, 25, title, UI_TEXT_REGULAR, foreground, background);
+    UiText_DrawRight(APP_DISPLAY_WIDTH - 16, 25, value, UI_TEXT_REGULAR,
                      foreground, background);
 }
 

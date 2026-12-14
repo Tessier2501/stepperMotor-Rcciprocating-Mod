@@ -82,6 +82,9 @@ bool UiEdit_BeginHardware(const app_params_t *params)
 
 void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
 {
+    static const uint16_t trigger_mode_options[] = {
+        APP_TRIGGER_MODE_PRESSURE, APP_TRIGGER_MODE_TIMED
+    };
     app_params_t before;
     uint32_t pulses_per_mm;
     int32_t step_pulses;
@@ -98,12 +101,9 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
     switch ((ui_software_param_t)param)
     {
         case UI_SOFTWARE_TRIGGER_MODE:
-            s_draft.trigger_mode =
-                (app_trigger_mode_t)((s_draft.trigger_mode + steps) % 2);
-            if (s_draft.trigger_mode < APP_TRIGGER_MODE_PRESSURE)
-            {
-                s_draft.trigger_mode = APP_TRIGGER_MODE_TIMED;
-            }
+            s_draft.trigger_mode = (app_trigger_mode_t)UiEdit_CycleOption(
+                trigger_mode_options, 2U, (uint16_t)s_draft.trigger_mode,
+                steps);
             break;
         case UI_SOFTWARE_DOWN_SPEED:
             s_draft.down_speed_pps = (uint16_t)UiEdit_ClampAdd(

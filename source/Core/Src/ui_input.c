@@ -51,6 +51,7 @@ static void UiInput_InitButton(ui_button_t *button, bool raw, uint32_t now_ms)
     button->repeat_ms = now_ms;
 }
 
+__attribute__((noinline, noclone))
 static void UiInput_UpdateButton(ui_button_t *button, ui_key_t key,
                                  bool raw, uint32_t now_ms, bool blocked)
 {

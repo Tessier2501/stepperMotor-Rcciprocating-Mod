@@ -173,6 +173,7 @@ static bool UiText_FindGlyph(uint32_t codepoint, ui_text_style_t style,
     return UiText_FindInFont(latin, (uint32_t)'?', glyph);
 }
 
+__attribute__((noinline, noclone))
 static uint16_t UiText_Layout(const char *text, ui_text_style_t style,
                               uint8_t *ascent, uint8_t *descent)
 {

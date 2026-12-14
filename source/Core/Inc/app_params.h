@@ -13,7 +13,7 @@ typedef enum
 } app_trigger_mode_t;
 
 #define APP_PARAMS_MIN_SPEED_PPS           320U
-#define APP_PARAMS_MAX_SPEED_PPS           22400U
+#define APP_PARAMS_MAX_SPEED_PPS           32000U
 #define APP_PARAMS_DEFAULT_TRIGGER_MODE    APP_TRIGGER_MODE_TIMED
 #define APP_PARAMS_DEFAULT_DELAY_MS        600U
 #define APP_PARAMS_DEFAULT_PRE_TRIG_MS     300U
@@ -26,7 +26,6 @@ typedef enum
 #define APP_PARAMS_DEFAULT_BOTTOM_MM            2U
 #define APP_PARAMS_MOTION_START_SPEED_MM_S      2U
 #define APP_PARAMS_SAFE_SPEED_MM_S              2U
-#define APP_PARAMS_MANUAL_STEP_CENTI_MM         5U
 
 #define APP_HARDWARE_DEFAULT_LEAD_MM_X100       500U
 #define APP_HARDWARE_DEFAULT_TRAVEL_MM          10U

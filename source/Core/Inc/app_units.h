@@ -32,7 +32,6 @@ static inline uint32_t AppUnits_FullStepsPerRev(const app_motor_config_t *motor)
 static inline uint32_t AppUnits_PulsesPerMm(const app_motor_config_t *motor)
 {
     uint32_t full_steps;
-    uint64_t pulses;
 
     if (motor == NULL ||
         motor->lead_mm_x100 == 0U ||
@@ -47,13 +46,7 @@ static inline uint32_t AppUnits_PulsesPerMm(const app_motor_config_t *motor)
         return 0U;
     }
 
-    pulses = ((uint64_t)full_steps * motor->microstepping * 100U) /
-             motor->lead_mm_x100;
-    if (pulses == 0U || pulses > UINT32_MAX)
-    {
-        return 0U;
-    }
-    return (uint32_t)pulses;
+    return (full_steps * motor->microstepping * 100U) / motor->lead_mm_x100;
 }
 
 static inline int32_t AppUnits_CentiMmToPulses(int32_t centi_mm,

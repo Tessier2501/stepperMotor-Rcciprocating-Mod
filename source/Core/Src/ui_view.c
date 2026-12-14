@@ -5,9 +5,6 @@
 
 #include <string.h>
 
-#define UI_VIEW_FIELD_RIGHT 288
-#define UI_VIEW_TEXT_X      32
-
 typedef struct
 {
     char *cursor;
@@ -261,9 +258,9 @@ static void UiView_HardwareContent(uint8_t index, const app_params_t *params,
 static void UiView_DrawFieldRow(const char *label, const char *value,
                                 int16_t center_y)
 {
-    UiText_Draw(UI_VIEW_TEXT_X, (int16_t)(center_y + 9), label,
+    UiText_Draw(32, (int16_t)(center_y + 9), label,
                 UI_TEXT_REGULAR, APP_COLOR_WHITE, APP_COLOR_BLACK);
-    UiText_DrawRight(UI_VIEW_FIELD_RIGHT, (int16_t)(center_y + 9), value,
+    UiText_DrawRight(288, (int16_t)(center_y + 9), value,
                      UI_TEXT_REGULAR, APP_COLOR_WHITE, APP_COLOR_BLACK);
 }
 

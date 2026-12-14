@@ -74,8 +74,7 @@ static uint32_t App_MoveTimeoutMs(uint32_t pulses, uint16_t speed_pps)
     {
         return APP_MOVE_TIMEOUT_MARGIN_MS;
     }
-    return (uint32_t)(((uint64_t)pulses * 1000U + speed_pps - 1U) /
-                      speed_pps) +
+    return (pulses * 1000U + speed_pps - 1U) / speed_pps +
            APP_MOVE_TIMEOUT_MARGIN_MS;
 }
 
