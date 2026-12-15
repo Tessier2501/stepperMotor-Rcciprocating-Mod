@@ -46,16 +46,27 @@ void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   HAL_GPIO_WritePin(GPIOA, LCD_BLK_Pin|LCD_CS_Pin|LCD_RESET_Pin, GPIO_PIN_SET);
+#if APP_AXIS_COUNT > 1U
   HAL_GPIO_WritePin(GPIOA, LCD_DC_Pin|Dir_Pin|Dir2_Pin|En_Pin|En2_Pin|Oc_Pin, GPIO_PIN_RESET);
 
   GPIO_InitStruct.Pin = LCD_BLK_Pin|LCD_CS_Pin|LCD_DC_Pin|LCD_RESET_Pin|
                         Dir_Pin|Dir2_Pin|En_Pin|En2_Pin|Oc_Pin;
+#else
+  HAL_GPIO_WritePin(GPIOA, LCD_DC_Pin|Dir_Pin|En_Pin|Oc_Pin, GPIO_PIN_RESET);
+
+  GPIO_InitStruct.Pin = LCD_BLK_Pin|LCD_CS_Pin|LCD_DC_Pin|LCD_RESET_Pin|
+                        Dir_Pin|En_Pin|Oc_Pin;
+#endif
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
+#if APP_AXIS_COUNT > 1U
   GPIO_InitStruct.Pin = Limit_Pin|Limit2_Pin|Trigger_Pin|Up_Pin|Down_Pin|Ok_Pin;
+#else
+  GPIO_InitStruct.Pin = Limit_Pin|Trigger_Pin|Up_Pin|Down_Pin|Ok_Pin;
+#endif
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);

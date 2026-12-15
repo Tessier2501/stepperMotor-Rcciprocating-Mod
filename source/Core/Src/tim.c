@@ -26,7 +26,9 @@
 /* USER CODE END 0 */
 
 TIM_HandleTypeDef htim1;
+#if APP_AXIS_COUNT > 1U
 TIM_HandleTypeDef htim2;
+#endif
 
 /* TIM1 init function */
 void MX_TIM1_Init(void)
@@ -100,6 +102,7 @@ void MX_TIM1_Init(void)
 }
 
 
+#if APP_AXIS_COUNT > 1U
 void MX_TIM2_Init(void)
 {
   TIM_ClockConfigTypeDef sClockSourceConfig = {0};
@@ -141,6 +144,7 @@ void MX_TIM2_Init(void)
   }
   HAL_TIM_MspPostInit(&htim2);
 }
+#endif
 
 void HAL_TIM_Base_MspInit(TIM_HandleTypeDef* tim_baseHandle)
 {
@@ -160,12 +164,14 @@ void HAL_TIM_Base_MspInit(TIM_HandleTypeDef* tim_baseHandle)
 
   /* USER CODE END TIM1_MspInit 1 */
   }
+#if APP_AXIS_COUNT > 1U
   else if(tim_baseHandle->Instance==TIM2)
   {
     __HAL_RCC_TIM2_CLK_ENABLE();
     HAL_NVIC_SetPriority(TIM2_IRQn, 0, 0);
     HAL_NVIC_EnableIRQ(TIM2_IRQn);
   }
+#endif
 }
 void HAL_TIM_MspPostInit(TIM_HandleTypeDef* timHandle)
 {
@@ -190,6 +196,7 @@ void HAL_TIM_MspPostInit(TIM_HandleTypeDef* timHandle)
 
   /* USER CODE END TIM1_MspPostInit 1 */
   }
+#if APP_AXIS_COUNT > 1U
   else if(timHandle->Instance==TIM2)
   {
     __HAL_RCC_GPIOA_CLK_ENABLE();
@@ -198,6 +205,7 @@ void HAL_TIM_MspPostInit(TIM_HandleTypeDef* timHandle)
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
     HAL_GPIO_Init(Step2_GPIO_Port, &GPIO_InitStruct);
   }
+#endif
 
 }
 
@@ -218,11 +226,13 @@ void HAL_TIM_Base_MspDeInit(TIM_HandleTypeDef* tim_baseHandle)
 
   /* USER CODE END TIM1_MspDeInit 1 */
   }
+#if APP_AXIS_COUNT > 1U
   else if(tim_baseHandle->Instance==TIM2)
   {
     __HAL_RCC_TIM2_CLK_DISABLE();
     HAL_NVIC_DisableIRQ(TIM2_IRQn);
   }
+#endif
 }
 
 /* USER CODE BEGIN 1 */

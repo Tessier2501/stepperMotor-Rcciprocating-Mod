@@ -359,7 +359,9 @@ static void App_StartHoming(uint32_t now)
     {
         s_homed[i] = false;
     }
+#if APP_AXIS_COUNT > 1U
     s_homing_rotation = false;
+#endif
     s_state = APP_STATE_HOMING;
     s_weld_phase = APP_WELD_NONE;
     s_weld_committed = false;

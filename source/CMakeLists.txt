@@ -54,17 +54,24 @@ file(GLOB_RECURSE SOURCES "Core/*.*" "Drivers/*.*")
 
 set(LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/STM32F103C8TX_FLASH.ld)
 
-add_link_options(-Wl,-gc-sections,--print-memory-usage,-Map=${PROJECT_BINARY_DIR}/${PROJECT_NAME}.map)
+add_link_options(-Wl,-gc-sections,--print-memory-usage)
 add_link_options(-mcpu=cortex-m3 -mthumb -mthumb-interwork)
 add_link_options(-T ${LINKER_SCRIPT})
 
-add_executable(${PROJECT_NAME}.elf ${SOURCES} ${LINKER_SCRIPT})
+foreach(variant IN ITEMS single dual)
+    add_executable(${variant}.elf ${SOURCES} ${LINKER_SCRIPT})
+    if ("${variant}" STREQUAL "single")
+        target_compile_definitions(${variant}.elf PRIVATE APP_AXIS_COUNT=1U)
+    else()
+        target_compile_definitions(${variant}.elf PRIVATE APP_AXIS_COUNT=2U)
+    endif()
+    target_link_options(${variant}.elf PRIVATE "-Wl,-Map=${PROJECT_BINARY_DIR}/${variant}.map")
 
-set(HEX_FILE ${PROJECT_BINARY_DIR}/${PROJECT_NAME}.hex)
-set(BIN_FILE ${PROJECT_BINARY_DIR}/${PROJECT_NAME}.bin)
-
-add_custom_command(TARGET ${PROJECT_NAME}.elf POST_BUILD
-        COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${PROJECT_NAME}.elf> ${HEX_FILE}
-        COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${PROJECT_NAME}.elf> ${BIN_FILE}
-        COMMENT "Building ${HEX_FILE}
+    set(HEX_FILE ${PROJECT_BINARY_DIR}/${variant}.hex)
+    set(BIN_FILE ${PROJECT_BINARY_DIR}/${variant}.bin)
+    add_custom_command(TARGET ${variant}.elf POST_BUILD
+            COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${variant}.elf> ${HEX_FILE}
+            COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${variant}.elf> ${BIN_FILE}
+            COMMENT "Building ${HEX_FILE}
 Building ${BIN_FILE}")
+endforeach()

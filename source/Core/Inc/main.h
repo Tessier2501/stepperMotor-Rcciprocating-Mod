@@ -32,7 +32,7 @@ extern "C" {
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "app_config.h"
 /* USER CODE END Includes */
 
 /* Exported types ------------------------------------------------------------*/
@@ -78,18 +78,22 @@ void Error_Handler(void);
 #define En_GPIO_Port GPIOA
 #define Oc_Pin GPIO_PIN_11
 #define Oc_GPIO_Port GPIOA
+#if APP_AXIS_COUNT > 1U
 #define Step2_Pin GPIO_PIN_0
 #define Step2_GPIO_Port GPIOA
 #define Dir2_Pin GPIO_PIN_12
 #define Dir2_GPIO_Port GPIOA
 #define En2_Pin GPIO_PIN_15
 #define En2_GPIO_Port GPIOA
+#endif
 #define Vbus_Pin GPIO_PIN_0
 #define Vbus_GPIO_Port GPIOB
 #define Limit_Pin GPIO_PIN_3
 #define Limit_GPIO_Port GPIOB
+#if APP_AXIS_COUNT > 1U
 #define Limit2_Pin GPIO_PIN_1
 #define Limit2_GPIO_Port GPIOB
+#endif
 #define Trigger_Pin GPIO_PIN_4
 #define Trigger_GPIO_Port GPIOB
 #define Up_Pin GPIO_PIN_5

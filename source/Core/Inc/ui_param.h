@@ -1,6 +1,8 @@
 #ifndef UI_PARAM_H
 #define UI_PARAM_H
 
+#include "app_config.h"
+
 typedef enum
 {
     UI_SOFTWARE_TRIGGER_MODE = 0,
@@ -12,8 +14,10 @@ typedef enum
     UI_SOFTWARE_TRIG_TIME,
     UI_SOFTWARE_POST_TRIG_DELAY,
     UI_SOFTWARE_PRESSURE_DELAY,
+#if APP_AXIS_COUNT > 1U
     UI_SOFTWARE_ROT_ANGLE,
     UI_SOFTWARE_WELD_COUNT,
+#endif
     UI_SOFTWARE_PARAM_COUNT
 } ui_software_param_t;
 
@@ -23,8 +27,10 @@ typedef enum
     UI_HARDWARE_TRAVEL,
     UI_HARDWARE_STEP_ANGLE,
     UI_HARDWARE_MICROSTEP,
+#if APP_AXIS_COUNT > 1U
     UI_HARDWARE_MOTOR2_STEP_ANGLE,
     UI_HARDWARE_MOTOR2_MICROSTEP,
+#endif
     UI_HARDWARE_PARAM_COUNT
 } ui_hardware_param_t;
 

@@ -57,7 +57,9 @@
 
 /* External variables --------------------------------------------------------*/
 extern TIM_HandleTypeDef htim1;
+#if APP_AXIS_COUNT > 1U
 extern TIM_HandleTypeDef htim2;
+#endif
 /* USER CODE BEGIN EV */
 
 /* USER CODE END EV */
@@ -217,10 +219,12 @@ void TIM1_CC_IRQHandler(void)
 /**
   * @brief This function handles TIM2 global interrupt.
   */
+#if APP_AXIS_COUNT > 1U
 void TIM2_IRQHandler(void)
 {
   HAL_TIM_IRQHandler(&htim2);
 }
+#endif
 
 /* USER CODE BEGIN 1 */
 

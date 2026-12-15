@@ -57,7 +57,9 @@ void DebugMon_Handler(void);
 void PendSV_Handler(void);
 void SysTick_Handler(void);
 void TIM1_CC_IRQHandler(void);
+#if APP_AXIS_COUNT > 1U
 void TIM2_IRQHandler(void);
+#endif
 /* USER CODE BEGIN EFP */
 
 /* USER CODE END EFP */

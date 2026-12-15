@@ -67,7 +67,7 @@ typedef struct
     uint8_t rot_angle_deg;
     uint8_t weld_count;
 #endif
-    uint8_t trigger_mode;
+    app_trigger_mode_t trigger_mode;
     uint32_t valid;
 } app_params_t;
 

@@ -85,7 +85,9 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
     static const uint16_t trigger_mode_options[] = {
         APP_TRIGGER_MODE_PRESSURE, APP_TRIGGER_MODE_TIMED
     };
+#if APP_AXIS_COUNT > 1U
     static const uint16_t weld_count_options[] = {1U, 2U, 3U};
+#endif
     app_params_t before;
     int32_t minimum;
     int32_t maximum;
@@ -147,6 +149,7 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
                 s_draft.post_trig_ms, (int64_t)steps * 10,
                 APP_PARAMS_MIN_TIME_MS, APP_PARAMS_MAX_TIME_MS);
             break;
+#if APP_AXIS_COUNT > 1U
         case UI_SOFTWARE_ROT_ANGLE:
             s_draft.rot_angle_deg = (uint8_t)UiEdit_ClampAdd(
                 s_draft.rot_angle_deg, steps,
@@ -156,6 +159,7 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
             s_draft.weld_count = (uint8_t)UiEdit_CycleOption(
                 weld_count_options, 3U, s_draft.weld_count, steps);
             break;
+#endif
         default:
             break;
     }
@@ -202,6 +206,7 @@ void UiEdit_ApplyHardwareSteps(uint8_t param, int32_t steps)
             hardware.motor_1.microstepping = UiEdit_CycleOption(
                 options, option_count, hardware.motor_1.microstepping, steps);
             break;
+#if APP_AXIS_COUNT > 1U
         case UI_HARDWARE_MOTOR2_STEP_ANGLE:
             options = AppParams_GetStepAngleOptions(&option_count);
             hardware.motor_2.step_angle_deg_x10 = UiEdit_CycleOption(
@@ -213,6 +218,7 @@ void UiEdit_ApplyHardwareSteps(uint8_t param, int32_t steps)
             hardware.motor_2.microstepping = UiEdit_CycleOption(
                 options, option_count, hardware.motor_2.microstepping, steps);
             break;
+#endif
         default:
             return;
     }

@@ -186,6 +186,7 @@ static void UiView_SoftwareContent(uint8_t index, const app_params_t *params,
             scaled = (int32_t)params->post_trig_ms;
             suffix = " ms";
             break;
+#if APP_AXIS_COUNT > 1U
         case UI_SOFTWARE_ROT_ANGLE:
             UiView_WriteText(&writer, "旋转角度:");
             UiView_WriterInit(&writer, value, value_size);
@@ -197,6 +198,7 @@ static void UiView_SoftwareContent(uint8_t index, const app_params_t *params,
             UiView_WriterInit(&writer, value, value_size);
             UiView_WriteUnsigned(&writer, params->weld_count);
             return;
+#endif
         default:
             UiView_WriteText(&writer, "参数:");
             scaled = 0;
@@ -242,6 +244,7 @@ static void UiView_HardwareContent(uint8_t index, const app_params_t *params,
             UiView_WriterInit(&writer, value, value_size);
             UiView_WriteUnsigned(&writer, params->hardware.motor_1.microstepping);
             return;
+#if APP_AXIS_COUNT > 1U
         case UI_HARDWARE_MOTOR2_STEP_ANGLE:
             UiView_WriteText(&writer, "电机2步距角:");
             UiView_WriterInit(&writer, value, value_size);
@@ -254,6 +257,7 @@ static void UiView_HardwareContent(uint8_t index, const app_params_t *params,
             UiView_WriterInit(&writer, value, value_size);
             UiView_WriteUnsigned(&writer, params->hardware.motor_2.microstepping);
             return;
+#endif
         default:
             UiView_WriteText(&writer, "规格:");
             UiView_WriterInit(&writer, value, value_size);

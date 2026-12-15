@@ -220,7 +220,7 @@ static bool AppParams_SetSoftwareDefaults(app_params_t *params)
     params->rot_angle_deg = APP_PARAMS_DEFAULT_ROT_ANGLE_DEG;
     params->weld_count = APP_PARAMS_DEFAULT_WELD_COUNT;
 #endif
-    params->trigger_mode = (uint8_t)APP_PARAMS_DEFAULT_TRIGGER_MODE;
+    params->trigger_mode = APP_PARAMS_DEFAULT_TRIGGER_MODE;
     if (!AppParams_IsValid(params))
     {
         return false;
