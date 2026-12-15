@@ -163,10 +163,19 @@ void App_Process(void)
                       input.ok_pressed, &status, AppParams_Get());
 }
 
-bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t period_ticks)
+bool PlatformMotion_Start(uint8_t axis, app_motion_dir_t direction,
+                          uint32_t period_ticks)
 {
+#if APP_AXIS_COUNT > 1U
+    if (axis != APP_AXIS_TRANSLATION)
+    {
+        return false;
+    }
+#else
+    (void)axis;
+#endif
     HAL_GPIO_WritePin(Dir_GPIO_Port, Dir_Pin,
-                      (direction == APP_MOTION_DIR_UP) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+                      (direction == APP_MOTION_DIR_POSITIVE) ? GPIO_PIN_SET : GPIO_PIN_RESET);
 
     __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, APP_MOTION_PULSE_WIDTH_TICKS);
     htim1.Instance->ARR = period_ticks - 1U;
@@ -182,20 +191,23 @@ bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t period_ticks)
     return true;
 }
 
-void PlatformMotion_SetPeriod(uint32_t period_ticks)
+void PlatformMotion_SetPeriod(uint8_t axis, uint32_t period_ticks)
 {
+    (void)axis;
     htim1.Instance->ARR = period_ticks - 1U;
 }
 
-void PlatformMotion_Stop(void)
+void PlatformMotion_Stop(uint8_t axis)
 {
+    (void)axis;
     __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
     HAL_TIM_PWM_Stop_IT(&htim1, TIM_CHANNEL_1);
     HAL_GPIO_WritePin(Step_GPIO_Port, Step_Pin, GPIO_PIN_RESET);
 }
 
-bool PlatformMotion_StepIsLow(void)
+bool PlatformMotion_StepIsLow(uint8_t axis)
 {
+    (void)axis;
     return HAL_GPIO_ReadPin(Step_GPIO_Port, Step_Pin) == GPIO_PIN_RESET;
 }
 
@@ -220,7 +232,7 @@ bool PlatformStorage_Save(const app_params_t *params)
     uint32_t irq_state;
     bool ok = true;
 
-    if (AppMotion_IsMoving())
+    if (AppMotion_IsMoving(APP_AXIS_TRANSLATION))
     {
         return false;
     }
@@ -278,6 +290,6 @@ void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM1)
     {
-        AppMotion_OnPulse();
+        AppMotion_OnPulse(APP_AXIS_TRANSLATION);
     }
 }

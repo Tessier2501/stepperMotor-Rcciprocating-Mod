@@ -1,10 +1,11 @@
-﻿#include "ui_runtime.h"
+#include "ui_runtime.h"
 #include "ui_controller.h"
 #include "ui_edit.h"
 #include "ui_input.h"
 #include "ui_param.h"
 #include "ui_session.h"
 #include "ui_view.h"
+#include <stddef.h>
 
 static ui_page_t s_page;
 static int16_t s_applied_edit_step;
@@ -73,10 +74,10 @@ static bool UiRuntime_IsPositionIndex(uint8_t index)
     return index == UI_SOFTWARE_BOTTOM_POS || index == UI_SOFTWARE_TOP_POS;
 }
 
-static int32_t UiRuntime_DraftPosition(const app_params_t *draft, uint8_t index)
+static int16_t UiRuntime_DraftPosition(const app_params_t *draft, uint8_t index)
 {
-    return (index == UI_SOFTWARE_BOTTOM_POS) ? draft->bottom_pos
-                                             : draft->top_pos;
+    return (index == UI_SOFTWARE_BOTTOM_POS) ? draft->bottom_pos_mm_x10
+                                             : draft->top_pos_mm_x10;
 }
 
 static void UiRuntime_ApplyEditStep(void)
@@ -89,7 +90,8 @@ static void UiRuntime_ApplyEditStep(void)
         uint8_t index = UiController_GetSoftwareIndex();
         const app_params_t *draft = UiEdit_GetDraft();
         bool preview = draft != NULL && UiRuntime_IsPositionIndex(index);
-        int32_t previous_position = preview ? UiRuntime_DraftPosition(draft, index) : 0;
+        int16_t previous_position =
+            preview ? UiRuntime_DraftPosition(draft, index) : 0;
 
         UiEdit_ApplySoftwareSteps(index, delta);
         s_applied_edit_step = current_step;
@@ -97,11 +99,14 @@ static void UiRuntime_ApplyEditStep(void)
         draft = UiEdit_GetDraft();
         if (preview && UiEdit_SoftwareValid() && draft != NULL)
         {
-            int32_t target = UiRuntime_DraftPosition(draft, index);
+            int16_t target_mm_x10 = UiRuntime_DraftPosition(draft, index);
 
-            if (target != previous_position)
+            if (target_mm_x10 != previous_position)
             {
-                (void)AppCore_PreviewPosition(target);
+                int32_t target_p = AppUnits_MmX10ToPulses(
+                    &draft->hardware.motor_1, draft->hardware.lead_mm_x100,
+                    target_mm_x10);
+                (void)AppCore_PreviewPosition(target_p);
             }
         }
     }

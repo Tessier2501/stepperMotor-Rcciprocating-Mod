@@ -12,8 +12,8 @@
 #define APP_WELDER_TRIGGER_COOLDOWN_MS    500U
 #define APP_MOVE_TIMEOUT_MARGIN_MS        1000U
 #define APP_HOME_SEARCH_MARGIN_MM         2U
-#define APP_HOME_RELEASE_MAX_CENTI_MM     150U
-#define APP_HOME_RELEASE_EXTRA_CENTI_MM   30U
+#define APP_HOME_RELEASE_MAX_MM_X10       15U
+#define APP_HOME_RELEASE_EXTRA_MM_X10     5U
 
 typedef enum
 {
@@ -80,13 +80,27 @@ static uint32_t App_MoveTimeoutMs(uint32_t pulses, uint16_t speed_pps)
 
 static uint32_t App_DistancePulses(int32_t target)
 {
-    int64_t delta = (int64_t)target - (int64_t)AppMotion_GetPosition();
+    int64_t delta = (int64_t)target - (int64_t)AppMotion_GetPosition(APP_AXIS_TRANSLATION);
 
     if (delta < 0)
     {
         delta = -delta;
     }
     return (uint32_t)delta;
+}
+
+static int32_t App_PositionPulses(const app_params_t *params,
+                                  int16_t position_mm_x10)
+{
+    return AppUnits_MmX10ToPulses(&params->hardware.motor_1,
+                                  params->hardware.lead_mm_x100,
+                                  position_mm_x10);
+}
+
+static uint16_t App_SpeedPps(const app_params_t *params, uint16_t speed_mm_s)
+{
+    return (uint16_t)AppUnits_MmPerSecToPps(
+        &params->hardware.motor_1, params->hardware.lead_mm_x100, speed_mm_s);
 }
 
 static void App_ButtonInit(app_button_t *button, bool raw, uint32_t now)
@@ -174,29 +188,26 @@ static bool App_LimitActive(void)
 
 static void App_DisableMotionBounds(void)
 {
-    (void)AppMotion_SetBounds(false, 0, 0);
+    (void)AppMotion_SetBounds(APP_AXIS_TRANSLATION, false, 0, 0);
 }
 
 static bool App_EnableMotionBounds(void)
 {
     const app_params_t *params = AppParams_Get();
-    uint32_t pulses_per_mm;
 
     if (!AppParams_IsUsable())
     {
         return false;
     }
-    pulses_per_mm = AppParams_GetPulsesPerMm(params);
 
-    return AppMotion_SetBounds(
-        true,
-        AppUnits_BottomLimitPulses(pulses_per_mm, params->hardware.travel_mm),
-        AppUnits_TopLimitPulses(pulses_per_mm));
+    return AppMotion_SetBounds(APP_AXIS_TRANSLATION, true,
+                               AppParams_GetBottomLimitPulses(params),
+                               AppParams_GetTopLimitPulses(params));
 }
 
 static void App_EnterHomingFault(void)
 {
-    AppMotion_Stop();
+    AppMotion_StopAll();
     App_DisableMotionBounds();
     PlatformOc_Set(false);
     s_state = APP_STATE_HOMING_FAULT;
@@ -213,7 +224,7 @@ static void App_FailHoming(void)
 
 static void App_EnterVoltageFaultHold(void)
 {
-    AppMotion_Stop();
+    AppMotion_StopAll();
     App_DisableMotionBounds();
     PlatformOc_Set(false);
     s_state = APP_STATE_VOLTAGE_FAULT;
@@ -228,7 +239,7 @@ static void App_EnterReady(void)
         App_EnterVoltageFaultHold();
         return;
     }
-    AppMotion_Stop();
+    AppMotion_StopAll();
     PlatformOc_Set(false);
     if (!App_EnableMotionBounds())
     {
@@ -243,7 +254,7 @@ static void App_EnterReady(void)
 
 static void App_ExitHomingFault(void)
 {
-    AppMotion_Stop();
+    AppMotion_StopAll();
     PlatformOc_Set(false);
     s_weld_phase = APP_WELD_NONE;
     App_DisableMotionBounds();
@@ -253,9 +264,8 @@ static void App_ExitHomingFault(void)
 static void App_StartHoming(uint32_t now)
 {
     const app_params_t *params = AppParams_Get();
-    uint32_t pulses_per_mm = AppParams_GetPulsesPerMm(params);
 
-    AppMotion_Stop();
+    AppMotion_StopAll();
     App_DisableMotionBounds();
     PlatformOc_Set(false);
     s_homed = false;
@@ -268,12 +278,14 @@ static void App_StartHoming(uint32_t now)
     s_home_phase_start_ms = now;
 
     s_home_speed_pps = AppParams_GetSafePps(params);
-    s_home_release_max_p = (uint32_t)AppUnits_CentiMmToPulses(
-        (int32_t)APP_HOME_RELEASE_MAX_CENTI_MM, pulses_per_mm);
-    s_home_release_extra_p = (uint32_t)AppUnits_CentiMmToPulses(
-        (int32_t)APP_HOME_RELEASE_EXTRA_CENTI_MM, pulses_per_mm);
+    s_home_release_max_p = (uint32_t)AppUnits_MmX10ToPulses(
+        &params->hardware.motor_1, params->hardware.lead_mm_x100,
+        (int32_t)APP_HOME_RELEASE_MAX_MM_X10);
+    s_home_release_extra_p = (uint32_t)AppUnits_MmX10ToPulses(
+        &params->hardware.motor_1, params->hardware.lead_mm_x100,
+        (int32_t)APP_HOME_RELEASE_EXTRA_MM_X10);
     s_home_search_max_p = AppUnits_TravelPulses(
-        pulses_per_mm,
+        &params->hardware.motor_1, params->hardware.lead_mm_x100,
         (uint16_t)(params->hardware.travel_mm + APP_HOME_SEARCH_MARGIN_MM));
 
     if (s_home_speed_pps == 0U)
@@ -287,7 +299,8 @@ static void App_StartHoming(uint32_t now)
         s_home_phase = APP_HOME_RELEASE;
         s_home_phase_timeout_ms =
             App_MoveTimeoutMs(s_home_release_max_p, s_home_speed_pps);
-        if (!AppMotion_StartJog(APP_MOTION_DIR_DOWN, s_home_speed_pps))
+        if (!AppMotion_StartJog(APP_AXIS_TRANSLATION, APP_MOTION_DIR_NEGATIVE,
+                             s_home_speed_pps))
         {
             App_FailHoming();
         }
@@ -297,7 +310,8 @@ static void App_StartHoming(uint32_t now)
         s_home_phase = APP_HOME_SEARCH;
         s_home_phase_timeout_ms =
             App_MoveTimeoutMs(s_home_search_max_p, s_home_speed_pps);
-        if (!AppMotion_StartJog(APP_MOTION_DIR_UP, s_home_speed_pps))
+        if (!AppMotion_StartJog(APP_AXIS_TRANSLATION, APP_MOTION_DIR_POSITIVE,
+                             s_home_speed_pps))
         {
             App_FailHoming();
         }
@@ -311,19 +325,21 @@ static void App_ProcessHoming(uint32_t now)
         case APP_HOME_RELEASE:
             if (App_LimitActive())
             {
-                if (AppMotion_GetPulseCount() >= s_home_release_max_p ||
+                if (AppMotion_GetPulseCount(APP_AXIS_TRANSLATION) >= s_home_release_max_p ||
                     (uint32_t)(now - s_home_phase_start_ms) >=
                         s_home_phase_timeout_ms ||
-                    !AppMotion_IsMoving())
+                    !AppMotion_IsMoving(APP_AXIS_TRANSLATION))
                 {
                     App_FailHoming();
                 }
             }
             else
             {
-                AppMotion_Stop();
-                if (!AppMotion_StartRelative(APP_MOTION_DIR_DOWN,
+                AppMotion_StopAll();
+                if (!AppMotion_StartRelative(APP_AXIS_TRANSLATION,
+                                             APP_MOTION_DIR_NEGATIVE,
                                              s_home_release_extra_p,
+                                             s_home_speed_pps,
                                              s_home_speed_pps))
                 {
                     App_FailHoming();
@@ -338,7 +354,7 @@ static void App_ProcessHoming(uint32_t now)
             break;
 
         case APP_HOME_RELEASE_EXTRA:
-            if (AppMotion_IsMoving())
+            if (AppMotion_IsMoving(APP_AXIS_TRANSLATION))
             {
                 if ((uint32_t)(now - s_home_phase_start_ms) >=
                     s_home_phase_timeout_ms)
@@ -347,9 +363,10 @@ static void App_ProcessHoming(uint32_t now)
                 }
                 break;
             }
-            if (AppMotion_TakeDone())
+            if (AppMotion_TakeDone(APP_AXIS_TRANSLATION))
             {
-                if (!AppMotion_StartJog(APP_MOTION_DIR_UP,
+                if (!AppMotion_StartJog(APP_AXIS_TRANSLATION,
+                                        APP_MOTION_DIR_POSITIVE,
                                         s_home_speed_pps))
                 {
                     App_FailHoming();
@@ -371,13 +388,15 @@ static void App_ProcessHoming(uint32_t now)
             if (App_LimitActive())
             {
                 const app_params_t *params = AppParams_Get();
+                int32_t top_p = App_PositionPulses(params, params->top_pos_mm_x10);
                 uint32_t top_distance =
-                    (uint32_t)(-(int64_t)params->top_pos);
+                    (uint32_t)(-(int64_t)top_p);
 
-                AppMotion_Stop();
-                AppMotion_SetPosition(0);
+                AppMotion_StopAll();
+                AppMotion_SetPosition(APP_AXIS_TRANSLATION, 0);
                 if (!AppParams_IsUsable() ||
-                    !AppMotion_StartMoveTo(params->top_pos,
+                    !AppMotion_StartMoveTo(APP_AXIS_TRANSLATION, top_p,
+                                           s_home_speed_pps,
                                            s_home_speed_pps))
                 {
                     App_FailHoming();
@@ -388,17 +407,17 @@ static void App_ProcessHoming(uint32_t now)
                 s_home_phase_timeout_ms =
                     App_MoveTimeoutMs(top_distance, s_home_speed_pps);
             }
-            else if (AppMotion_GetPulseCount() >= s_home_search_max_p ||
+            else if (AppMotion_GetPulseCount(APP_AXIS_TRANSLATION) >= s_home_search_max_p ||
                      (uint32_t)(now - s_home_phase_start_ms) >=
                          s_home_phase_timeout_ms ||
-                     !AppMotion_IsMoving())
+                     !AppMotion_IsMoving(APP_AXIS_TRANSLATION))
             {
                 App_FailHoming();
             }
             break;
 
         case APP_HOME_MOVE_TO_TOP:
-            if (AppMotion_IsMoving())
+            if (AppMotion_IsMoving(APP_AXIS_TRANSLATION))
             {
                 if ((uint32_t)(now - s_home_phase_start_ms) >=
                     s_home_phase_timeout_ms)
@@ -407,7 +426,7 @@ static void App_ProcessHoming(uint32_t now)
                 }
                 break;
             }
-            if (AppMotion_TakeDone())
+            if (AppMotion_TakeDone(APP_AXIS_TRANSLATION))
             {
                 s_homed = true;
                 App_EnterReady();
@@ -438,6 +457,9 @@ static void App_RecordWeldTrigger(uint32_t now)
 static void App_StartReturnTop(uint32_t now)
 {
     const app_params_t *params = AppParams_Get();
+    int32_t top_p = App_PositionPulses(params, params->top_pos_mm_x10);
+    uint16_t start_pps = AppParams_GetMotionStartPps(params);
+    uint16_t up_pps = App_SpeedPps(params, params->up_speed_mm_s);
 
     PlatformOc_Set(false);
     if (App_VoltageAlarmActive())
@@ -445,9 +467,9 @@ static void App_StartReturnTop(uint32_t now)
         s_alarm_action = APP_ALARM_ACTION_RETURN_TOP;
     }
     s_move_timeout_ms =
-        App_MoveTimeoutMs(App_DistancePulses(params->top_pos),
-                          params->up_speed_pps);
-    if (!AppMotion_StartMoveTo(params->top_pos, params->up_speed_pps))
+        App_MoveTimeoutMs(App_DistancePulses(top_p), up_pps);
+    if (!AppMotion_StartMoveTo(APP_AXIS_TRANSLATION, top_p,
+                               up_pps, start_pps))
     {
         App_FailHoming();
         return;
@@ -459,6 +481,8 @@ static void App_StartReturnTop(uint32_t now)
 static void App_StartWeld(uint32_t now)
 {
     const app_params_t *params = AppParams_Get();
+    int32_t top_p = App_PositionPulses(params, params->top_pos_mm_x10);
+    uint16_t start_pps = AppParams_GetMotionStartPps(params);
     uint16_t speed_pps;
 
     if (!App_WeldCooldownElapsed(now))
@@ -466,20 +490,21 @@ static void App_StartWeld(uint32_t now)
         return;
     }
 
-    AppMotion_Stop();
+    AppMotion_StopAll();
     PlatformOc_Set(false);
     s_state = APP_STATE_WELDING;
     s_weld_phase = APP_WELD_TO_TOP;
     s_weld_committed = false;
     s_alarm_action = APP_ALARM_ACTION_NONE;
     s_weld_phase_start_ms = now;
-    speed_pps = (params->top_pos > AppMotion_GetPosition())
-                    ? params->up_speed_pps
-                    : params->down_speed_pps;
+    speed_pps = (top_p > AppMotion_GetPosition(APP_AXIS_TRANSLATION))
+                    ? App_SpeedPps(params, params->up_speed_mm_s)
+                    : App_SpeedPps(params, params->down_speed_mm_s);
     s_move_timeout_ms =
-        App_MoveTimeoutMs(App_DistancePulses(params->top_pos), speed_pps);
+        App_MoveTimeoutMs(App_DistancePulses(top_p), speed_pps);
 
-    if (!AppMotion_StartMoveTo(params->top_pos, speed_pps))
+    if (!AppMotion_StartMoveTo(APP_AXIS_TRANSLATION, top_p,
+                               speed_pps, start_pps))
     {
         App_FailHoming();
     }
@@ -527,7 +552,7 @@ static void App_ProcessWeld(uint32_t now)
         return;
     }
 
-    if (AppMotion_IsMoving())
+    if (AppMotion_IsMoving(APP_AXIS_TRANSLATION))
     {
         if ((uint32_t)(now - s_weld_phase_start_ms) >= s_move_timeout_ms)
         {
@@ -536,7 +561,7 @@ static void App_ProcessWeld(uint32_t now)
         return;
     }
 
-    if (!AppMotion_TakeDone())
+    if (!AppMotion_TakeDone(APP_AXIS_TRANSLATION))
     {
         App_FailHoming();
         return;
@@ -545,11 +570,18 @@ static void App_ProcessWeld(uint32_t now)
     switch (s_weld_phase)
     {
         case APP_WELD_TO_TOP:
+        {
+            int32_t top_p = App_PositionPulses(params, params->top_pos_mm_x10);
+            int32_t bottom_p =
+                App_PositionPulses(params, params->bottom_pos_mm_x10);
+            uint16_t start_pps = AppParams_GetMotionStartPps(params);
+            uint16_t down_pps =
+                App_SpeedPps(params, params->down_speed_mm_s);
+
             s_move_timeout_ms = App_MoveTimeoutMs(
-                (uint32_t)((int64_t)params->top_pos - params->bottom_pos),
-                params->down_speed_pps);
-            if (!AppMotion_StartMoveTo(params->bottom_pos,
-                                       params->down_speed_pps))
+                (uint32_t)((int64_t)top_p - bottom_p), down_pps);
+            if (!AppMotion_StartMoveTo(APP_AXIS_TRANSLATION, bottom_p,
+                                       down_pps, start_pps))
             {
                 App_FailHoming();
                 return;
@@ -561,6 +593,7 @@ static void App_ProcessWeld(uint32_t now)
                 s_weld_committed = true;
             }
             break;
+        }
 
         case APP_WELD_TO_BOTTOM:
             if (params->trigger_mode == APP_TRIGGER_MODE_PRESSURE)
@@ -738,20 +771,24 @@ static void App_ProcessManualControls(uint32_t now)
 
     if (s_up.stable && s_down.stable)
     {
-        AppMotion_Stop();
+        AppMotion_StopAll();
         s_up.long_fired = true;
         s_down.long_fired = true;
         return;
     }
 
     if (App_ButtonPressed(&s_up) &&
-        !AppMotion_StartRelative(APP_MOTION_DIR_UP, step_pulses, safe_pps))
+        !AppMotion_StartRelative(APP_AXIS_TRANSLATION,
+                                 APP_MOTION_DIR_POSITIVE, step_pulses,
+                                 safe_pps, safe_pps))
     {
         App_FailHoming();
         return;
     }
     if (App_ButtonPressed(&s_down) &&
-        !AppMotion_StartRelative(APP_MOTION_DIR_DOWN, step_pulses, safe_pps))
+        !AppMotion_StartRelative(APP_AXIS_TRANSLATION,
+                                 APP_MOTION_DIR_NEGATIVE, step_pulses,
+                                 safe_pps, safe_pps))
     {
         App_FailHoming();
         return;
@@ -761,7 +798,8 @@ static void App_ProcessManualControls(uint32_t now)
         App_ButtonHeldMs(&s_up, now) >= APP_UP_DOWN_LONG_PRESS_MS)
     {
         s_up.long_fired = true;
-        if (!AppMotion_StartJog(APP_MOTION_DIR_UP, safe_pps))
+        if (!AppMotion_StartJog(APP_AXIS_TRANSLATION,
+                                APP_MOTION_DIR_POSITIVE, safe_pps))
         {
             App_FailHoming();
             return;
@@ -771,7 +809,8 @@ static void App_ProcessManualControls(uint32_t now)
         App_ButtonHeldMs(&s_down, now) >= APP_UP_DOWN_LONG_PRESS_MS)
     {
         s_down.long_fired = true;
-        if (!AppMotion_StartJog(APP_MOTION_DIR_DOWN, safe_pps))
+        if (!AppMotion_StartJog(APP_AXIS_TRANSLATION,
+                                APP_MOTION_DIR_NEGATIVE, safe_pps))
         {
             App_FailHoming();
             return;
@@ -782,7 +821,7 @@ static void App_ProcessManualControls(uint32_t now)
     {
         if (s_up.long_fired)
         {
-            AppMotion_Stop();
+            AppMotion_StopAll();
         }
         s_up.long_fired = false;
     }
@@ -790,7 +829,7 @@ static void App_ProcessManualControls(uint32_t now)
     {
         if (s_down.long_fired)
         {
-            AppMotion_Stop();
+            AppMotion_StopAll();
         }
         s_down.long_fired = false;
     }
@@ -902,7 +941,7 @@ void AppCore_Process(uint32_t now, const app_input_t *input)
 
 void AppCore_EnterManual(void)
 {
-    AppMotion_Stop();
+    AppMotion_StopAll();
     App_DisableMotionBounds();
     PlatformOc_Set(false);
     s_homed = false;
@@ -914,13 +953,17 @@ void AppCore_EnterManual(void)
 
 bool AppCore_PreviewPosition(int32_t target_pos)
 {
+    uint16_t speed_pps;
+
     if (s_state != APP_STATE_READY || !s_homed ||
         App_VoltageAlarmActive())
     {
         return false;
     }
-    if (!AppMotion_StartMoveTo(target_pos,
-                               AppParams_GetSafePps(AppParams_Get())))
+    speed_pps = AppParams_GetSafePps(AppParams_Get());
+
+    if (!AppMotion_StartMoveTo(APP_AXIS_TRANSLATION, target_pos,
+                               speed_pps, speed_pps))
     {
         App_FailHoming();
         return false;
@@ -933,11 +976,11 @@ void AppCore_GetStatus(app_core_status_t *status)
     memset(status, 0, sizeof(*status));
     status->state = s_state;
     status->homed = s_homed;
-    status->position = AppMotion_GetPosition();
-    status->moving = AppMotion_IsMoving();
-    status->jogging = AppMotion_IsJogging();
+    status->position = AppMotion_GetPosition(APP_AXIS_TRANSLATION);
+    status->moving = AppMotion_IsMoving(APP_AXIS_TRANSLATION);
+    status->jogging = AppMotion_IsJogging(APP_AXIS_TRANSLATION);
     status->motor_enabled = PlatformMotor_IsEnabled();
-    status->step_low = PlatformMotion_StepIsLow();
+    status->step_low = PlatformMotion_StepIsLow(APP_AXIS_TRANSLATION);
     status->vbus_mv = s_vbus_mv;
     status->voltage_condition = s_voltage_condition;
     status->weld_committed = s_weld_committed;

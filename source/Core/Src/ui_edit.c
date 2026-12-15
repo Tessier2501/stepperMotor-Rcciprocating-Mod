@@ -1,4 +1,4 @@
-﻿#include "ui_edit.h"
+#include "ui_edit.h"
 #include "ui_param.h"
 
 #include <limits.h>
@@ -86,8 +86,7 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
         APP_TRIGGER_MODE_PRESSURE, APP_TRIGGER_MODE_TIMED
     };
     app_params_t before;
-    uint32_t pulses_per_mm;
-    int32_t step_pulses;
+    int32_t minimum;
     int32_t maximum;
 
     if (s_mode != UI_EDIT_SOFTWARE || steps == 0)
@@ -95,8 +94,6 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
         return;
     }
     before = s_draft;
-    pulses_per_mm = AppParams_GetPulsesPerMm(&s_draft);
-    step_pulses = (int32_t)AppParams_GetManualStepPulses(&s_draft);
 
     switch ((ui_software_param_t)param)
     {
@@ -106,27 +103,28 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
                 steps);
             break;
         case UI_SOFTWARE_DOWN_SPEED:
-            s_draft.down_speed_pps = (uint16_t)UiEdit_ClampAdd(
-                s_draft.down_speed_pps,
-                (int64_t)steps * (int32_t)pulses_per_mm,
-                APP_PARAMS_MIN_SPEED_PPS, APP_PARAMS_MAX_SPEED_PPS);
+            s_draft.down_speed_mm_s = (uint16_t)UiEdit_ClampAdd(
+                s_draft.down_speed_mm_s, steps,
+                AppParams_GetMinSpeedMmPerS(&s_draft),
+                AppParams_GetMaxSpeedMmPerS(&s_draft));
             break;
         case UI_SOFTWARE_UP_SPEED:
-            s_draft.up_speed_pps = (uint16_t)UiEdit_ClampAdd(
-                s_draft.up_speed_pps,
-                (int64_t)steps * (int32_t)pulses_per_mm,
-                APP_PARAMS_MIN_SPEED_PPS, APP_PARAMS_MAX_SPEED_PPS);
+            s_draft.up_speed_mm_s = (uint16_t)UiEdit_ClampAdd(
+                s_draft.up_speed_mm_s, steps,
+                AppParams_GetMinSpeedMmPerS(&s_draft),
+                AppParams_GetMaxSpeedMmPerS(&s_draft));
             break;
         case UI_SOFTWARE_BOTTOM_POS:
-            maximum = s_draft.top_pos - 1;
-            s_draft.bottom_pos = UiEdit_ClampAdd(
-                s_draft.bottom_pos, (int64_t)steps * step_pulses,
-                AppParams_GetBottomLimit(&s_draft), maximum);
+            minimum = -(int32_t)s_draft.hardware.travel_mm * 10;
+            maximum = (int32_t)s_draft.top_pos_mm_x10 - 1;
+            s_draft.bottom_pos_mm_x10 = (int16_t)UiEdit_ClampAdd(
+                s_draft.bottom_pos_mm_x10, steps, minimum, maximum);
             break;
         case UI_SOFTWARE_TOP_POS:
-            s_draft.top_pos = UiEdit_ClampAdd(
-                s_draft.top_pos, (int64_t)steps * step_pulses,
-                s_draft.bottom_pos + 1, AppParams_GetTopLimit(&s_draft));
+            minimum = (int32_t)s_draft.bottom_pos_mm_x10 + 1;
+            maximum = -(int32_t)(APP_UNITS_TOP_CLEARANCE_MM * 10U);
+            s_draft.top_pos_mm_x10 = (int16_t)UiEdit_ClampAdd(
+                s_draft.top_pos_mm_x10, steps, minimum, maximum);
             break;
         case UI_SOFTWARE_PRESSURE_DELAY:
             s_draft.delay_ms = (uint16_t)UiEdit_ClampAdd(
@@ -160,12 +158,11 @@ void UiEdit_ApplySoftwareSteps(uint8_t param, int32_t steps)
 
 void UiEdit_ApplyHardwareSteps(uint8_t param, int32_t steps)
 {
-    static const uint16_t lead_options[] = {200U, 400U, 500U};
-    static const uint16_t angle_options[] = {9U, 18U};
-    static const uint16_t microstep_options[] = {4U, 8U, 16U, 32U};
     app_params_t before = s_draft;
-    app_motor_config_t hardware = s_draft.hardware;
+    app_hardware_config_t hardware = s_draft.hardware;
     app_params_t candidate;
+    const uint16_t *options;
+    uint8_t option_count;
 
     if (s_mode != UI_EDIT_HARDWARE || steps == 0)
     {
@@ -175,8 +172,9 @@ void UiEdit_ApplyHardwareSteps(uint8_t param, int32_t steps)
     switch ((ui_hardware_param_t)param)
     {
         case UI_HARDWARE_LEAD:
+            options = AppParams_GetLeadOptions(&option_count);
             hardware.lead_mm_x100 = UiEdit_CycleOption(
-                lead_options, 3U, hardware.lead_mm_x100, steps);
+                options, option_count, hardware.lead_mm_x100, steps);
             break;
         case UI_HARDWARE_TRAVEL:
             hardware.travel_mm = (uint16_t)UiEdit_ClampAdd(
@@ -184,12 +182,15 @@ void UiEdit_ApplyHardwareSteps(uint8_t param, int32_t steps)
                 APP_UNITS_MIN_TRAVEL_MM, APP_UNITS_MAX_TRAVEL_MM);
             break;
         case UI_HARDWARE_STEP_ANGLE:
-            hardware.step_angle_deg_x10 = UiEdit_CycleOption(
-                angle_options, 2U, hardware.step_angle_deg_x10, steps);
+            options = AppParams_GetStepAngleOptions(&option_count);
+            hardware.motor_1.step_angle_deg_x10 = UiEdit_CycleOption(
+                options, option_count,
+                hardware.motor_1.step_angle_deg_x10, steps);
             break;
         case UI_HARDWARE_MICROSTEP:
-            hardware.microstepping = UiEdit_CycleOption(
-                microstep_options, 4U, hardware.microstepping, steps);
+            options = AppParams_GetMicrosteppingOptions(&option_count);
+            hardware.motor_1.microstepping = UiEdit_CycleOption(
+                options, option_count, hardware.motor_1.microstepping, steps);
             break;
         default:
             return;

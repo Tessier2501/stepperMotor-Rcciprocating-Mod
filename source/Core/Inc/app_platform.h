@@ -1,9 +1,10 @@
-﻿#ifndef APP_PLATFORM_H
+#ifndef APP_PLATFORM_H
 #define APP_PLATFORM_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "app_config.h"
 #include "app_motion.h"
 #include "app_params.h"
 
@@ -38,10 +39,11 @@ void PlatformDisplay_Present(void);
 bool PlatformStorage_Load(app_params_t *params);
 bool PlatformStorage_Save(const app_params_t *params);
 
-bool PlatformMotion_Start(app_motion_dir_t direction, uint32_t period_ticks);
-void PlatformMotion_SetPeriod(uint32_t period_ticks);
-void PlatformMotion_Stop(void);
-bool PlatformMotion_StepIsLow(void);
+bool PlatformMotion_Start(uint8_t axis, app_motion_dir_t direction,
+                          uint32_t period_ticks);
+void PlatformMotion_SetPeriod(uint8_t axis, uint32_t period_ticks);
+void PlatformMotion_Stop(uint8_t axis);
+bool PlatformMotion_StepIsLow(uint8_t axis);
 void PlatformOc_Set(bool active);
 
 uint32_t PlatformIrqSave(void);

@@ -4,14 +4,14 @@
 #include <stddef.h>
 #include <string.h>
 
-_Static_assert(sizeof(app_params_t) == 36U, "app_params_t size");
-_Static_assert(offsetof(app_params_t, valid) == 32U,
-               "valid marker must be last word");
+_Static_assert(sizeof(app_params_t) == 32U, "app_params_t size");
+_Static_assert(offsetof(app_params_t, valid) == 28U,
+               "format marker must be last word");
 
-#define APP_PARAMS_VALID_MARKER 1UL
+#define APP_PARAMS_VALID_MARKER 0x32524353UL
 #define APP_PARAMS_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
-static const uint16_t s_lead_mm_x100_options[] = {200U, 400U, 500U};
+static const uint16_t s_lead_mm_x100_options[] = {200U, 400U, 500U, 600U};
 static const uint16_t s_step_angle_deg_x10_options[] = {9U, 18U};
 static const uint16_t s_microstepping_options[] = {4U, 8U, 16U, 32U};
 
@@ -30,42 +30,95 @@ static bool AppParams_OptionAllowed(const uint16_t *options, uint32_t count,
     return false;
 }
 
-uint32_t AppParams_GetPulsesPerMm(const app_params_t *params)
+const uint16_t *AppParams_GetLeadOptions(uint8_t *count)
 {
-    return AppUnits_PulsesPerMm(&params->hardware);
+    *count = (uint8_t)APP_PARAMS_ARRAY_COUNT(s_lead_mm_x100_options);
+    return s_lead_mm_x100_options;
+}
+
+const uint16_t *AppParams_GetStepAngleOptions(uint8_t *count)
+{
+    *count = (uint8_t)APP_PARAMS_ARRAY_COUNT(s_step_angle_deg_x10_options);
+    return s_step_angle_deg_x10_options;
+}
+
+const uint16_t *AppParams_GetMicrosteppingOptions(uint8_t *count)
+{
+    *count = (uint8_t)APP_PARAMS_ARRAY_COUNT(s_microstepping_options);
+    return s_microstepping_options;
+}
+
+static uint16_t AppParams_GetSpeedPps(const app_params_t *params,
+                                      uint16_t speed_mm_s)
+{
+    return (uint16_t)AppUnits_MmPerSecToPps(
+        &params->hardware.motor_1, params->hardware.lead_mm_x100, speed_mm_s);
 }
 
 uint16_t AppParams_GetSafePps(const app_params_t *params)
 {
-    return (uint16_t)AppUnits_MmPerSecToPps(APP_PARAMS_SAFE_SPEED_MM_S,
-                                            AppParams_GetPulsesPerMm(params));
+    return AppParams_GetSpeedPps(params, APP_PARAMS_SAFE_SPEED_MM_S);
 }
 
 uint16_t AppParams_GetMotionStartPps(const app_params_t *params)
 {
-    return (uint16_t)AppUnits_MmPerSecToPps(
-        APP_PARAMS_MOTION_START_SPEED_MM_S, AppParams_GetPulsesPerMm(params));
+    return AppParams_GetSpeedPps(params, APP_PARAMS_MOTION_START_SPEED_MM_S);
 }
 
 uint32_t AppParams_GetManualStepPulses(const app_params_t *params)
 {
-    return AppParams_GetPulsesPerMm(params) / 20U;
+    int32_t pulses = AppUnits_MmX10ToPulses(
+        &params->hardware.motor_1, params->hardware.lead_mm_x100, 1);
+    return (pulses < 0) ? 0U : (uint32_t)pulses;
 }
 
-int32_t AppParams_GetTopLimit(const app_params_t *params)
+uint16_t AppParams_GetMinSpeedMmPerS(const app_params_t *params)
 {
-    return AppUnits_TopLimitPulses(AppParams_GetPulsesPerMm(params));
+    uint32_t pulses_per_rev = AppUnits_PulsesPerRev(&params->hardware.motor_1);
+    uint32_t denominator;
+    uint32_t numerator;
+
+    if (pulses_per_rev == 0U)
+    {
+        return 0U;
+    }
+    denominator = pulses_per_rev * 100U;
+    numerator = APP_PARAMS_MIN_SPEED_PPS * params->hardware.lead_mm_x100;
+    return (uint16_t)((numerator + denominator - 1U) / denominator);
 }
 
-int32_t AppParams_GetBottomLimit(const app_params_t *params)
+uint16_t AppParams_GetMaxSpeedMmPerS(const app_params_t *params)
 {
-    return AppUnits_BottomLimitPulses(AppParams_GetPulsesPerMm(params),
-                                      params->hardware.travel_mm);
+    uint32_t pulses_per_rev = AppUnits_PulsesPerRev(&params->hardware.motor_1);
+    uint32_t denominator;
+    uint32_t numerator;
+
+    if (pulses_per_rev == 0U)
+    {
+        return 0U;
+    }
+    denominator = pulses_per_rev * 100U;
+    numerator = APP_PARAMS_MAX_SPEED_PPS * params->hardware.lead_mm_x100;
+    return (uint16_t)(numerator / denominator);
+}
+
+int32_t AppParams_GetTopLimitPulses(const app_params_t *params)
+{
+    return AppUnits_MmX10ToPulses(&params->hardware.motor_1,
+                                  params->hardware.lead_mm_x100,
+                                  -(int32_t)(APP_UNITS_TOP_CLEARANCE_MM * 10U));
+}
+
+int32_t AppParams_GetBottomLimitPulses(const app_params_t *params)
+{
+    return AppUnits_MmX10ToPulses(&params->hardware.motor_1,
+                                  params->hardware.lead_mm_x100,
+                                  -(int32_t)params->hardware.travel_mm * 10);
 }
 
 static bool AppParams_FieldsValid(const app_params_t *params)
 {
-    uint32_t pulses_per_mm;
+    int32_t travel_mm_x10;
 
     if (params == NULL)
     {
@@ -77,10 +130,10 @@ static bool AppParams_FieldsValid(const app_params_t *params)
         !AppParams_OptionAllowed(
             s_step_angle_deg_x10_options,
             APP_PARAMS_ARRAY_COUNT(s_step_angle_deg_x10_options),
-            params->hardware.step_angle_deg_x10) ||
+            params->hardware.motor_1.step_angle_deg_x10) ||
         !AppParams_OptionAllowed(s_microstepping_options,
                                  APP_PARAMS_ARRAY_COUNT(s_microstepping_options),
-                                 params->hardware.microstepping))
+                                 params->hardware.motor_1.microstepping))
     {
         return false;
     }
@@ -89,9 +142,14 @@ static bool AppParams_FieldsValid(const app_params_t *params)
     {
         return false;
     }
-    pulses_per_mm = AppUnits_PulsesPerMm(&params->hardware);
-    if (pulses_per_mm == 0U ||
-        (uint64_t)params->hardware.travel_mm * pulses_per_mm > INT32_MAX)
+    if (AppUnits_PulsesPerRev(&params->hardware.motor_1) == 0U)
+    {
+        return false;
+    }
+    travel_mm_x10 = (int32_t)params->hardware.travel_mm * 10;
+    if (params->top_pos_mm_x10 > -(int32_t)(APP_UNITS_TOP_CLEARANCE_MM * 10U) ||
+        params->bottom_pos_mm_x10 < -travel_mm_x10 ||
+        params->bottom_pos_mm_x10 >= params->top_pos_mm_x10)
     {
         return false;
     }
@@ -111,17 +169,10 @@ static bool AppParams_FieldsValid(const app_params_t *params)
     {
         return false;
     }
-    if (params->up_speed_pps < APP_PARAMS_MIN_SPEED_PPS ||
-        params->up_speed_pps > APP_PARAMS_MAX_SPEED_PPS ||
-        params->down_speed_pps < APP_PARAMS_MIN_SPEED_PPS ||
-        params->down_speed_pps > APP_PARAMS_MAX_SPEED_PPS)
-    {
-        return false;
-    }
-    if (params->top_pos > AppUnits_TopLimitPulses(pulses_per_mm) ||
-        params->bottom_pos < AppUnits_BottomLimitPulses(
-                                 pulses_per_mm, params->hardware.travel_mm) ||
-        params->bottom_pos >= params->top_pos)
+    if (params->down_speed_mm_s < AppParams_GetMinSpeedMmPerS(params) ||
+        params->down_speed_mm_s > AppParams_GetMaxSpeedMmPerS(params) ||
+        params->up_speed_mm_s < AppParams_GetMinSpeedMmPerS(params) ||
+        params->up_speed_mm_s > AppParams_GetMaxSpeedMmPerS(params))
     {
         return false;
     }
@@ -130,21 +181,10 @@ static bool AppParams_FieldsValid(const app_params_t *params)
 
 static bool AppParams_SetSoftwareDefaults(app_params_t *params)
 {
-    uint32_t pulses_per_mm = AppParams_GetPulsesPerMm(params);
-    uint16_t speed_pps;
-
-    if (pulses_per_mm == 0U)
-    {
-        return false;
-    }
-
-    speed_pps = (uint16_t)AppUnits_MmPerSecToPps(APP_PARAMS_DEFAULT_SPEED_MM_S,
-                                                 pulses_per_mm);
-    params->bottom_pos = -(int32_t)((uint64_t)APP_PARAMS_DEFAULT_BOTTOM_MM *
-                                    pulses_per_mm);
-    params->top_pos = AppUnits_TopLimitPulses(pulses_per_mm);
-    params->down_speed_pps = speed_pps;
-    params->up_speed_pps = speed_pps;
+    params->bottom_pos_mm_x10 = APP_PARAMS_DEFAULT_BOTTOM_MM_X10;
+    params->top_pos_mm_x10 = APP_PARAMS_DEFAULT_TOP_MM_X10;
+    params->down_speed_mm_s = APP_PARAMS_DEFAULT_SPEED_MM_S;
+    params->up_speed_mm_s = APP_PARAMS_DEFAULT_SPEED_MM_S;
     params->delay_ms = APP_PARAMS_DEFAULT_DELAY_MS;
     params->pre_trig_ms = APP_PARAMS_DEFAULT_PRE_TRIG_MS;
     params->trig_ms = APP_PARAMS_DEFAULT_TRIG_MS;
@@ -163,8 +203,10 @@ static void AppParams_SetDefaults(void)
     memset(&s_params, 0, sizeof(s_params));
     s_params.hardware.lead_mm_x100 = APP_HARDWARE_DEFAULT_LEAD_MM_X100;
     s_params.hardware.travel_mm = APP_HARDWARE_DEFAULT_TRAVEL_MM;
-    s_params.hardware.step_angle_deg_x10 = APP_HARDWARE_DEFAULT_STEP_ANGLE_DEG_X10;
-    s_params.hardware.microstepping = APP_HARDWARE_DEFAULT_MICROSTEPPING;
+    s_params.hardware.motor_1.step_angle_deg_x10 =
+        APP_HARDWARE_DEFAULT_STEP_ANGLE_DEG_X10;
+    s_params.hardware.motor_1.microstepping =
+        APP_HARDWARE_DEFAULT_MICROSTEPPING;
     (void)AppParams_SetSoftwareDefaults(&s_params);
 }
 
@@ -215,7 +257,7 @@ bool AppParams_Save(const app_params_t *params)
 }
 
 bool AppParams_SetHardwareConfig(app_params_t *params,
-                                 const app_motor_config_t *hardware)
+                                 const app_hardware_config_t *hardware)
 {
     app_params_t candidate;
 

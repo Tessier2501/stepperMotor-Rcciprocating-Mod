@@ -112,33 +112,20 @@ static void UiView_FormatVoltage(char *buffer, size_t size, uint16_t vbus_mv)
     UiView_WriteScaled(&writer, (int32_t)(vbus_mv / 100U), 1U, "V");
 }
 
-static void UiView_FormatSpeed(char *buffer, size_t size, uint16_t pps,
-                               uint32_t pulses_per_mm)
+static void UiView_FormatSpeed(char *buffer, size_t size, uint16_t mm_per_s)
 {
     ui_writer_t writer;
-    uint32_t centi_mm_s = AppUnits_PpsToCentiMmPerSec(pps, pulses_per_mm);
-    int32_t deci_mm_s = (int32_t)((centi_mm_s + 5U) / 10U);
 
     UiView_WriterInit(&writer, buffer, size);
-    UiView_WriteScaled(&writer, deci_mm_s, 1U, " mm/s");
+    UiView_WriteScaled(&writer, (int32_t)mm_per_s, 0U, " mm/s");
 }
 
-static void UiView_FormatPosition(char *buffer, size_t size, int32_t pulses,
-                                  uint32_t pulses_per_mm)
+static void UiView_FormatPosition(char *buffer, size_t size, int32_t mm_x10)
 {
     ui_writer_t writer;
-    int32_t centi_mm = 0;
 
-    if (pulses_per_mm != 0U)
-    {
-        uint32_t magnitude = (pulses < 0) ? 0U - (uint32_t)pulses
-                                          : (uint32_t)pulses;
-        uint32_t value = (magnitude * 100U) / pulses_per_mm;
-
-        centi_mm = (pulses < 0) ? -(int32_t)value : (int32_t)value;
-    }
     UiView_WriterInit(&writer, buffer, size);
-    UiView_WriteScaled(&writer, centi_mm, 2U, " mm");
+    UiView_WriteScaled(&writer, mm_x10, 1U, " mm");
 }
 
 static void UiView_SoftwareContent(uint8_t index, const app_params_t *params,
@@ -146,7 +133,6 @@ static void UiView_SoftwareContent(uint8_t index, const app_params_t *params,
                                    char *value, size_t value_size)
 {
     ui_writer_t writer;
-    uint32_t pulses_per_mm = AppParams_GetPulsesPerMm(params);
     int32_t scaled = 0;
     uint8_t decimals = 0U;
     const char *suffix = "";
@@ -164,23 +150,21 @@ static void UiView_SoftwareContent(uint8_t index, const app_params_t *params,
             return;
         case UI_SOFTWARE_DOWN_SPEED:
             UiView_WriteText(&writer, "下行速度:");
-            UiView_FormatSpeed(value, value_size, params->down_speed_pps,
-                               pulses_per_mm);
+            UiView_FormatSpeed(value, value_size, params->down_speed_mm_s);
             return;
         case UI_SOFTWARE_UP_SPEED:
             UiView_WriteText(&writer, "上行速度:");
-            UiView_FormatSpeed(value, value_size, params->up_speed_pps,
-                               pulses_per_mm);
+            UiView_FormatSpeed(value, value_size, params->up_speed_mm_s);
             return;
         case UI_SOFTWARE_BOTTOM_POS:
             UiView_WriteText(&writer, "下止点:");
-            UiView_FormatPosition(value, value_size, params->bottom_pos,
-                                  pulses_per_mm);
+            UiView_FormatPosition(value, value_size,
+                                  params->bottom_pos_mm_x10);
             return;
         case UI_SOFTWARE_TOP_POS:
             UiView_WriteText(&writer, "上止点:");
-            UiView_FormatPosition(value, value_size, params->top_pos,
-                                  pulses_per_mm);
+            UiView_FormatPosition(value, value_size,
+                                  params->top_pos_mm_x10);
             return;
         case UI_SOFTWARE_PRESSURE_DELAY:
             UiView_WriteText(&writer, "压力等待:");
@@ -239,13 +223,13 @@ static void UiView_HardwareContent(uint8_t index, const app_params_t *params,
             UiView_WriteText(&writer, "电机1步距角:");
             UiView_WriterInit(&writer, value, value_size);
             UiView_WriteScaled(&writer,
-                               (int32_t)params->hardware.step_angle_deg_x10,
+                               (int32_t)params->hardware.motor_1.step_angle_deg_x10,
                                1U, " deg");
             return;
         case UI_HARDWARE_MICROSTEP:
             UiView_WriteText(&writer, "电机1细分:");
             UiView_WriterInit(&writer, value, value_size);
-            UiView_WriteUnsigned(&writer, params->hardware.microstepping);
+            UiView_WriteUnsigned(&writer, params->hardware.motor_1.microstepping);
             return;
         default:
             UiView_WriteText(&writer, "规格:");

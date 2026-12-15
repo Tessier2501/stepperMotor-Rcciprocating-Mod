@@ -1,29 +1,34 @@
 #include "app_motion.h"
-#include "app_params.h"
 #include "app_platform.h"
 
 #define MOTION_RAMP_POINTS 150U
 
-static volatile bool s_moving;
-static volatile bool s_jogging;
-static volatile bool s_done;
-static volatile int32_t s_position;
-static volatile uint32_t s_pulse_count;
-static volatile uint32_t s_remaining_steps;
-static volatile uint32_t s_ramp_steps;
-static volatile uint32_t s_period_cruise;
-static volatile uint32_t s_start_period;
-static volatile app_motion_dir_t s_direction;
-static volatile bool s_bounds_enabled;
-static volatile int32_t s_min_position;
-static volatile int32_t s_max_position;
+typedef struct
+{
+    uint8_t axis;
+    volatile bool moving;
+    volatile bool jogging;
+    volatile bool done;
+    volatile int32_t position;
+    volatile uint32_t pulse_count;
+    volatile uint32_t remaining_steps;
+    volatile uint32_t ramp_steps;
+    volatile uint32_t period_cruise;
+    volatile uint32_t start_period;
+    volatile app_motion_dir_t direction;
+    volatile bool bounds_enabled;
+    volatile int32_t min_position;
+    volatile int32_t max_position;
+} app_motion_axis_t;
+
+static app_motion_axis_t s_axes[APP_AXIS_COUNT];
 
 static uint32_t AppMotion_PeriodFromPps(uint16_t speed_pps)
 {
     uint32_t period;
 
-    if (speed_pps < APP_PARAMS_MIN_SPEED_PPS ||
-        speed_pps > APP_PARAMS_MAX_SPEED_PPS)
+    if (speed_pps < APP_MOTION_MIN_SPEED_PPS ||
+        speed_pps > APP_MOTION_MAX_SPEED_PPS)
     {
         return 0U;
     }
@@ -37,121 +42,133 @@ static uint32_t AppMotion_PeriodFromPps(uint16_t speed_pps)
     return period;
 }
 
-static uint32_t AppMotion_RampPeriod(uint32_t point)
+static uint32_t AppMotion_RampPeriod(const app_motion_axis_t *axis,
+                                    uint32_t point)
 {
-    int32_t start = (int32_t)s_start_period;
-    int32_t target = (int32_t)s_period_cruise;
+    int32_t start = (int32_t)axis->start_period;
+    int32_t target = (int32_t)axis->period_cruise;
     int32_t delta = target - start;
 
     return (uint32_t)(start + ((delta * (int32_t)point) /
                               (int32_t)(MOTION_RAMP_POINTS - 1U)));
 }
 
-static void AppMotion_UpdatePeriod(void)
+static void AppMotion_UpdatePeriod(app_motion_axis_t *axis)
 {
     uint32_t point;
 
-    if (s_pulse_count < s_ramp_steps)
+    if (axis->pulse_count < axis->ramp_steps)
     {
-        point = ((s_pulse_count - 1U) * (MOTION_RAMP_POINTS - 1U)) /
-                (s_ramp_steps - 1U);
+        point = ((axis->pulse_count - 1U) * (MOTION_RAMP_POINTS - 1U)) /
+                (axis->ramp_steps - 1U);
     }
-    else if (s_remaining_steps < s_ramp_steps)
+    else if (axis->remaining_steps < axis->ramp_steps)
     {
-        point = ((s_remaining_steps - 1U) * (MOTION_RAMP_POINTS - 1U)) /
-                (s_ramp_steps - 1U);
+        point = ((axis->remaining_steps - 1U) * (MOTION_RAMP_POINTS - 1U)) /
+                (axis->ramp_steps - 1U);
     }
     else
     {
         point = MOTION_RAMP_POINTS - 1U;
     }
 
-    PlatformMotion_SetPeriod(AppMotion_RampPeriod(point));
+    PlatformMotion_SetPeriod(axis->axis,
+                             AppMotion_RampPeriod(axis, point));
 }
 
-static void AppMotion_Finish(void)
+static void AppMotion_Finish(app_motion_axis_t *axis)
 {
-    s_moving = false;
-    s_jogging = false;
-    PlatformMotion_Stop();
-    s_done = true;
+    axis->moving = false;
+    axis->jogging = false;
+    PlatformMotion_Stop(axis->axis);
+    axis->done = true;
 }
 
 __attribute__((noinline, noclone))
-static bool AppMotion_Start(app_motion_dir_t direction,
+static bool AppMotion_Start(uint8_t axis_index,
+                            app_motion_dir_t direction,
                             uint32_t steps,
                             uint16_t speed_pps,
+                            uint16_t ramp_start_pps,
                             bool jogging,
                             bool use_ramp)
 {
+    app_motion_axis_t *axis = &s_axes[axis_index];
     uint32_t initial_period;
-    uint32_t start_period;
 
-    if (s_moving)
+    if (axis->moving)
     {
-        AppMotion_Stop();
+        AppMotion_Stop(axis_index);
     }
-    s_jogging = false;
-    s_done = false;
-    s_ramp_steps = 0U;
+    axis->jogging = false;
+    axis->done = false;
+    axis->ramp_steps = 0U;
+    axis->start_period = 0U;
 
-    start_period = AppMotion_PeriodFromPps(
-        AppParams_GetMotionStartPps(AppParams_Get()));
-    s_period_cruise = AppMotion_PeriodFromPps(speed_pps);
-    if (start_period == 0U || s_period_cruise == 0U)
+    axis->period_cruise = AppMotion_PeriodFromPps(speed_pps);
+    if (axis->period_cruise == 0U)
     {
         return false;
     }
-    s_start_period = start_period;
+    if (use_ramp)
+    {
+        axis->start_period = AppMotion_PeriodFromPps(ramp_start_pps);
+        if (axis->start_period == 0U)
+        {
+            return false;
+        }
+    }
 
-    s_direction = direction;
-    s_jogging = jogging;
-    s_remaining_steps = steps;
-    s_pulse_count = 0U;
+    axis->direction = direction;
+    axis->jogging = jogging;
+    axis->remaining_steps = steps;
+    axis->pulse_count = 0U;
 
     if (jogging || steps == 0U || !use_ramp ||
-        s_period_cruise >= s_start_period)
+        axis->period_cruise >= axis->start_period)
     {
-        s_ramp_steps = 0U;
+        axis->ramp_steps = 0U;
     }
     else
     {
-        s_ramp_steps = steps / 2U;
-        if (s_ramp_steps > MOTION_RAMP_POINTS)
+        axis->ramp_steps = steps / 2U;
+        if (axis->ramp_steps > MOTION_RAMP_POINTS)
         {
-            s_ramp_steps = MOTION_RAMP_POINTS;
+            axis->ramp_steps = MOTION_RAMP_POINTS;
         }
-        if (s_ramp_steps < 2U)
+        if (axis->ramp_steps < 2U)
         {
-            s_ramp_steps = 0U;
+            axis->ramp_steps = 0U;
         }
     }
 
     if (!jogging && steps == 0U)
     {
-        s_done = true;
+        axis->done = true;
         return true;
     }
 
-    if (s_bounds_enabled && steps > 0U &&
-        ((direction == APP_MOTION_DIR_UP && s_position >= s_max_position) ||
-         (direction == APP_MOTION_DIR_DOWN && s_position <= s_min_position)))
+    if (axis->bounds_enabled && steps > 0U &&
+        ((direction == APP_MOTION_DIR_POSITIVE &&
+          axis->position >= axis->max_position) ||
+         (direction == APP_MOTION_DIR_NEGATIVE &&
+          axis->position <= axis->min_position)))
     {
-        s_jogging = false;
-        s_done = true;
+        axis->jogging = false;
+        axis->done = true;
         return true;
     }
 
-    initial_period = (s_ramp_steps > 0U)
-                         ? s_start_period
-                         : s_period_cruise;
-    s_moving = true;
+    initial_period = (axis->ramp_steps > 0U)
+                         ? axis->start_period
+                         : axis->period_cruise;
+    axis->moving = true;
 
-    if (!PlatformMotion_Start(direction, initial_period))
+    if (!PlatformMotion_Start(axis->axis, direction, initial_period))
     {
-        s_moving = false;
-        s_jogging = false;
-        PlatformMotion_Stop();
+        axis->moving = false;
+        axis->jogging = false;
+        PlatformMotion_Stop(axis->axis);
         return false;
     }
 
@@ -160,102 +177,136 @@ static bool AppMotion_Start(app_motion_dir_t direction,
 
 void AppMotion_Init(void)
 {
-    s_moving = false;
-    s_jogging = false;
-    s_done = false;
-    s_position = 0;
-    s_pulse_count = 0U;
-    s_remaining_steps = 0U;
-    s_ramp_steps = 0U;
-    s_period_cruise = 0U;
-    s_start_period = 0U;
-    s_direction = APP_MOTION_DIR_DOWN;
-    s_bounds_enabled = false;
-    s_min_position = 0;
-    s_max_position = 0;
-    PlatformMotion_Stop();
+    for (uint8_t i = 0U; i < (uint8_t)APP_AXIS_COUNT; i++)
+    {
+        app_motion_axis_t *axis = &s_axes[i];
+
+        axis->axis = i;
+        axis->moving = false;
+        axis->jogging = false;
+        axis->done = false;
+        axis->position = 0;
+        axis->pulse_count = 0U;
+        axis->remaining_steps = 0U;
+        axis->ramp_steps = 0U;
+        axis->period_cruise = 0U;
+        axis->start_period = 0U;
+        axis->direction = APP_MOTION_DIR_NEGATIVE;
+        axis->bounds_enabled = false;
+        axis->min_position = 0;
+        axis->max_position = 0;
+        PlatformMotion_Stop(i);
+    }
 }
 
-bool AppMotion_StartJog(app_motion_dir_t direction, uint16_t speed_pps)
+bool AppMotion_StartJog(uint8_t axis, app_motion_dir_t direction,
+                        uint16_t speed_pps)
 {
-    return AppMotion_Start(direction, 0U, speed_pps, true, false);
+    return AppMotion_Start(axis, direction, 0U, speed_pps, speed_pps,
+                           true, false);
 }
 
-bool AppMotion_StartMoveTo(int32_t target_pos, uint16_t speed_pps)
+bool AppMotion_StartMoveTo(uint8_t axis_index, int32_t target_pos,
+                           uint16_t speed_pps, uint16_t ramp_start_pps)
 {
+    app_motion_axis_t *axis = &s_axes[axis_index];
     int64_t delta;
     app_motion_dir_t direction;
 
-    if (s_moving)
+    if (axis->moving)
     {
-        AppMotion_Stop();
+        AppMotion_Stop(axis_index);
     }
 
-    delta = (int64_t)target_pos - (int64_t)s_position;
+    delta = (int64_t)target_pos - (int64_t)axis->position;
     if (delta == 0)
     {
-        s_done = true;
+        axis->done = true;
         return true;
     }
     if (delta > 0)
     {
-        direction = APP_MOTION_DIR_UP;
+        direction = APP_MOTION_DIR_POSITIVE;
     }
     else
     {
-        direction = APP_MOTION_DIR_DOWN;
+        direction = APP_MOTION_DIR_NEGATIVE;
         delta = -delta;
     }
-    return AppMotion_Start(direction, (uint32_t)delta, speed_pps, false, true);
+    return AppMotion_Start(axis_index, direction, (uint32_t)delta,
+                           speed_pps, ramp_start_pps, false, true);
 }
 
-bool AppMotion_StartRelative(app_motion_dir_t direction, uint32_t steps, uint16_t speed_pps)
+bool AppMotion_StartRelative(uint8_t axis, app_motion_dir_t direction,
+                             uint32_t steps, uint16_t speed_pps,
+                             uint16_t ramp_start_pps)
 {
-    return AppMotion_Start(direction, steps, speed_pps, false, true);
+    return AppMotion_Start(axis, direction, steps, speed_pps, ramp_start_pps,
+                           false, true);
 }
 
-__attribute__((noinline, noclone)) void AppMotion_Stop(void)
+static void AppMotion_StopAxis(app_motion_axis_t *axis)
+{
+    axis->moving = false;
+    axis->jogging = false;
+    axis->done = false;
+    axis->ramp_steps = 0U;
+    PlatformMotion_Stop(axis->axis);
+}
+
+__attribute__((noinline, noclone))
+void AppMotion_Stop(uint8_t axis)
 {
     uint32_t irq_state = PlatformIrqSave();
 
-    s_moving = false;
-    s_jogging = false;
-    s_done = false;
-    s_ramp_steps = 0U;
-    PlatformMotion_Stop();
+    AppMotion_StopAxis(&s_axes[axis]);
     PlatformIrqRestore(irq_state);
 }
 
-bool AppMotion_IsMoving(void)
+void AppMotion_StopAll(void)
 {
-    return s_moving;
+    uint32_t irq_state = PlatformIrqSave();
+
+    for (uint8_t i = 0U; i < (uint8_t)APP_AXIS_COUNT; i++)
+    {
+        AppMotion_StopAxis(&s_axes[i]);
+    }
+    PlatformIrqRestore(irq_state);
 }
 
-bool AppMotion_IsJogging(void)
+bool AppMotion_IsMoving(uint8_t axis)
 {
-    return s_moving && s_jogging;
+    return s_axes[axis].moving;
 }
 
-bool AppMotion_TakeDone(void)
+bool AppMotion_IsJogging(uint8_t axis)
 {
-    bool done = s_done;
-    s_done = false;
+    return s_axes[axis].moving && s_axes[axis].jogging;
+}
+
+bool AppMotion_TakeDone(uint8_t axis)
+{
+    bool done = s_axes[axis].done;
+
+    s_axes[axis].done = false;
     return done;
 }
 
-int32_t AppMotion_GetPosition(void)
+int32_t AppMotion_GetPosition(uint8_t axis)
 {
-    return s_position;
+    return s_axes[axis].position;
 }
 
-void AppMotion_SetPosition(int32_t position)
+void AppMotion_SetPosition(uint8_t axis_index, int32_t position)
 {
     uint32_t irq_state = PlatformIrqSave();
-    s_position = position;
+
+    s_axes[axis_index].position = position;
     PlatformIrqRestore(irq_state);
 }
 
-bool AppMotion_SetBounds(bool enabled, int32_t min_position, int32_t max_position)
+bool AppMotion_SetBounds(uint8_t axis_index, bool enabled,
+                         int32_t min_position, int32_t max_position)
 {
     uint32_t irq_state;
 
@@ -264,51 +315,55 @@ bool AppMotion_SetBounds(bool enabled, int32_t min_position, int32_t max_positio
         return false;
     }
     irq_state = PlatformIrqSave();
-    s_min_position = min_position;
-    s_max_position = max_position;
-    s_bounds_enabled = enabled;
+    s_axes[axis_index].min_position = min_position;
+    s_axes[axis_index].max_position = max_position;
+    s_axes[axis_index].bounds_enabled = enabled;
     PlatformIrqRestore(irq_state);
     return true;
 }
 
-uint32_t AppMotion_GetPulseCount(void)
+uint32_t AppMotion_GetPulseCount(uint8_t axis)
 {
-    return s_pulse_count;
+    return s_axes[axis].pulse_count;
 }
 
-void AppMotion_OnPulse(void)
+void AppMotion_OnPulse(uint8_t axis_index)
 {
-    if (!s_moving)
+    app_motion_axis_t *axis = &s_axes[axis_index];
+
+    if (!axis->moving)
     {
         return;
     }
 
-    s_pulse_count++;
-    s_position += (s_direction == APP_MOTION_DIR_UP) ? 1 : -1;
+    axis->pulse_count++;
+    axis->position += (axis->direction == APP_MOTION_DIR_POSITIVE) ? 1 : -1;
 
-    if (s_bounds_enabled &&
-        ((s_direction == APP_MOTION_DIR_UP && s_position >= s_max_position) ||
-         (s_direction == APP_MOTION_DIR_DOWN && s_position <= s_min_position)))
+    if (axis->bounds_enabled &&
+        ((axis->direction == APP_MOTION_DIR_POSITIVE &&
+          axis->position >= axis->max_position) ||
+         (axis->direction == APP_MOTION_DIR_NEGATIVE &&
+          axis->position <= axis->min_position)))
     {
-        AppMotion_Finish();
+        AppMotion_Finish(axis);
         return;
     }
 
-    if (!s_jogging)
+    if (!axis->jogging)
     {
-        if (s_remaining_steps > 0U)
+        if (axis->remaining_steps > 0U)
         {
-            s_remaining_steps--;
+            axis->remaining_steps--;
         }
-        if (s_remaining_steps == 0U)
+        if (axis->remaining_steps == 0U)
         {
-            AppMotion_Finish();
+            AppMotion_Finish(axis);
             return;
         }
     }
 
-    if (s_ramp_steps >= 2U)
+    if (axis->ramp_steps >= 2U)
     {
-        AppMotion_UpdatePeriod();
+        AppMotion_UpdatePeriod(axis);
     }
 }
