@@ -569,21 +569,47 @@ static void App_ProcessRotationHoming(uint32_t now)
                 if (App_RotationLimitActive())
                 {
                     int32_t p2;
-                    int64_t searched;
+                    int32_t ppr;
+                    int32_t searched;
+                    int32_t wrapped;
+                    int32_t target;
+                    int32_t distance;
                     uint32_t midpoint_distance;
 
                     AppMotion_Stop(APP_AXIS_ROTATION);
                     p2 = AppMotion_GetPosition(APP_AXIS_ROTATION);
-                    searched = (int64_t)p2 - (int64_t)s_rot_p1;
-                    if (searched <= 0)
+                    ppr = (int32_t)AppUnits_PulsesPerRev(
+                        &AppParams_Get()->hardware.motor_2);
+                    searched = p2 - s_rot_p1;
+                    if (ppr <= 0 || searched <= 0)
                     {
                         App_FailHoming();
                         break;
                     }
-                    s_rot_mid_p =
-                        s_rot_p1 + (int32_t)(searched / 2);
-                    midpoint_distance =
-                        (uint32_t)((int64_t)p2 - s_rot_mid_p);
+                    wrapped = searched;
+                    while (wrapped >= ppr)
+                    {
+                        wrapped -= ppr;
+                    }
+                    if (wrapped > ppr / 2)
+                    {
+                        wrapped -= ppr;
+                    }
+                    s_rot_mid_p = s_rot_p1 + (wrapped / 2);
+                    target = s_rot_mid_p;
+                    distance = p2 - target;
+                    if (distance > ppr / 2)
+                    {
+                        target += ppr;
+                    }
+                    else if (distance < -(ppr / 2))
+                    {
+                        target -= ppr;
+                    }
+                    s_rot_mid_p = target;
+                    distance = p2 - target;
+                    midpoint_distance = (uint32_t)((distance < 0) ? -distance
+                                                                   : distance);
                     s_rot_phase_timeout_ms = App_MoveTimeoutMs(
                         midpoint_distance, s_rot_home_speed_pps);
                     if (!AppMotion_StartMoveTo(
