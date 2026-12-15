@@ -1,0 +1,14 @@
+#ifndef APP_CONFIG_H
+#define APP_CONFIG_H
+
+#ifndef APP_AXIS_COUNT
+#define APP_AXIS_COUNT 2U
+#endif
+
+#define APP_AXIS_TRANSLATION 0U
+#define APP_AXIS_ROTATION 1U
+
+#define APP_MOTION_MIN_SPEED_PPS 200U
+#define APP_MOTION_MAX_SPEED_PPS 32000U
+
+#endif
